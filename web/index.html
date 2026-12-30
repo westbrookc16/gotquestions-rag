@@ -24,7 +24,12 @@
 <h1>What’s on your mind?</h1>
 <p>Explore questions about the Bible with answers drawn from GotQuestions.</p>
 <div id="ideas"></div>
-</section><article aria-live="polite"></article></div>
-<div id="dock"><form><textarea maxlength="1500" rows="1" placeholder="Ask a question about the Bible…" aria-label="Your question" required></textarea><button id="send" aria-label="Send question">↑</button></form>
-<small>AI answers can contain mistakes. Check the linked sources.</small></div>
+</section><article></article></div>
+<div id="answerStatus" role="status" aria-live="polite" aria-atomic="true"></div>
+<div id="dock"><div id="voiceStatus" role="status"></div>
+<form><textarea maxlength="1500" rows="1" placeholder="Ask a question about the Bible…" aria-label="Your question" required></textarea>
+<button id="mic" type="button" aria-label="Ask by voice" title="Ask by voice">
+<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v4M8 22h8"/></svg>
+</button><button id="send" aria-label="Send question">↑</button></form>
+<small>Voice replies use an AI-generated OpenAI voice. Check answers against the linked sources.</small></div>
 </main></body></html>

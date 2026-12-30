@@ -36,6 +36,21 @@ npm --silent run search -- --json --limit 5 "What is the difference between grac
 - Live ingestion sends article questions and passages to OpenAI for embeddings. Repeat ingestion skips unchanged articles and atomically replaces passages for changed articles. Files missing from a later run stay indexed, so a limited run leaves the rest of the index intact.
 - Search embeds the question, combines exact cosine similarity with PostgreSQL keyword and Bible-reference matching, and returns up to six passages by default, with at most two per article. Scores are reciprocal rank fusion scores. The command returns retrieval results even when the corpus has no direct answer.
 
+## Learn PydanticAI with ranked search
+
+Run from the repository root with uv. The script declares its Python dependencies inline.
+
+```powershell
+uv run agent_search.py --demo "What is grace?"
+uv run agent_search.py "How do grace and mercy differ?"
+```
+
+The demo uses PydanticAI's TestModel, which generates a placeholder query such as `a` and selects a fixed sample passage. After dependency installation it works offline.
+
+The second command uses the existing PostgreSQL index and .env settings. OpenAI receives the question, search queries and retrieved passages. Embeddings and model requests incur charges.
+
+Follow `agent_search.py` starting at `run()`. The model chooses a query for the decorated tool, which calls the Node search CLI. Each printed search gives the model up to four passages. It can refine its query up to twice. The output validator checks the selected IDs against this run's results, then Python prints the original passages in the model's preferred order. Compare with `npm run search` using the same question to see how the ranking changes.
+
 ## Ask a question
 
 ```powershell
@@ -56,6 +71,10 @@ The JSON result contains supported, answer and sources. Each bracketed number ma
 ## Local chat
 
 Run `npm start` and open http://127.0.0.1:3000. Set PORT to change the port. This single-user server listens only on loopback. Stop it with Ctrl+C.
+
+For voice chat, tap the microphone, allow access and speak in English. A pause sends the transcript automatically. Tap again while listening to cancel or while speaking to stop playback. Tap once per follow-up. Browser speech support varies, and the browser may use online services for recognition.
+
+Spoken and typed questions use the same /ask endpoint and JavaScript agent. The browser sends the transcript as text. For voice questions only, the server sends the completed answer without citation numbers to OpenAI for MP3 playback using gpt-4o-mini-tts. Speech generation incurs additional charges. Set OPENAI_TTS_VOICE in .env to change the default coral voice, then restart the server. Source citations stay on screen. Python and uv are only needed for the separate PydanticAI example.
 
 Press Enter to send and Shift+Enter for a line break. Answers stream a paragraph at a time after citation IDs are checked. Select a citation to see the indexed passage and article link. New chat resets context. Completed chats and cited excerpts are saved in local storage for this browser and origin. Use Clear history to delete them.
 
