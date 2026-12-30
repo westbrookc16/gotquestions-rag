@@ -1,0 +1,18 @@
+{
+  "name": "gotquestions-rag",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "ask": "node --env-file-if-exists=.env rag/cli.mjs ask",
+    "scrape": "node scrape.mjs",
+    "ingest": "node --env-file-if-exists=.env rag/cli.mjs ingest",
+    "search": "node --env-file-if-exists=.env rag/cli.mjs search",
+    "start": "node --env-file-if-exists=.env rag/server.mjs"
+  },
+  "dependencies": {
+    "cheerio": "^1.1.2",
+    "js-tiktoken": "^1.0.21",
+    "pg": "^8.23.1",
+    "robots-parser": "^3.0.1"
+  }
+}

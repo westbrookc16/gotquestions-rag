@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GotQuestions · Bible study</title><link rel="stylesheet" href="/style.css"><script defer src="/chat.js"></script></head>
+<body>
+<aside id="sidebar">
+<div class="brand"><svg width="33" height="33" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 27Q10 23 2 24V7Q10 6 16 10Q22 6 30 7V24Q22 23 16 27V10M6 3Q12 3 16 6Q20 3 26 3"/></svg>GotQuestions</div>
+<button id="newChat"><span>＋</span> New chat</button>
+<h2>Recent chats</h2><nav></nav>
+<footer><small id="storage">Chats saved in this browser</small><button id="clear">Clear history</button></footer>
+</aside>
+<main>
+<header><button id="toggle" title="Toggle sidebar" aria-label="Toggle sidebar"><svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2" y="3" width="20" height="18" rx="3"/><path d="M9 3V21"/></svg></button>Bible study <button id="fresh" aria-label="New chat">＋</button></header>
+<div id="scroll"><section id="intro">
+<svg id="scene" viewBox="0 0 320 122" aria-hidden="true" fill="none" stroke="#657760" stroke-width="1.2">
+<defs><path id="tree" d="M0 0V-10C-10-10-3-43 0-52C4-42 10-10 0-10" fill="#50674f"/></defs>
+<circle cx="161" cy="65" r="30" fill="#edbc72" stroke="none"/>
+<path stroke="#dba457" d="M161 24V9M141 29L133 15M125 44L111 36M181 29L189 15M197 44L211 36M151 25L149 18M171 25L173 18M132 35L127 30M190 35L195 30"/>
+<path fill="#faf9f4" d="M16 83Q56 64 94 70L135 57L178 73L222 54L305 85"/>
+<path fill="#dce2ce" d="M24 90Q100 43 218 103Q112 112 24 90" stroke="none"/>
+<path d="M16 90Q95 40 226 105M32 91Q102 53 215 107M46 94Q110 64 202 109M64 98Q119 76 185 110M83 101Q123 89 167 111M105 105Q120 101 144 110"/>
+<path d="M152 77Q235 46 305 87M165 81Q246 54 295 91M177 86Q246 65 279 96M190 91Q239 77 267 99M202 96Q237 88 250 102M212 100L235 104"/>
+<use href="#tree" x="72" y="70"/><use href="#tree" transform="translate(87 69) scale(.71)"/><use href="#tree" transform="translate(58 73) scale(.55)"/><use href="#tree" transform="translate(249 68) scale(.65)"/><use href="#tree" transform="translate(260 71) scale(.47)"/>
+<path d="M212 23q6-2 9 3q3-6 9-6M232 36q4-2 7 2q3-5 7-4"/></svg>
+<h1>What’s on your mind?</h1>
+<p>Explore questions about the Bible with answers drawn from GotQuestions.</p>
+<div id="ideas"></div>
+</section><article aria-live="polite"></article></div>
+<div id="dock"><form><textarea maxlength="1500" rows="1" placeholder="Ask a question about the Bible…" aria-label="Your question" required></textarea><button id="send" aria-label="Send question">↑</button></form>
+<small>AI answers can contain mistakes. Check the linked sources.</small></div>
+</main></body></html>

@@ -1,0 +1,44 @@
+WITH input AS (
+    SELECT websearch_to_tsquery('english', $1) AS keywords,
+           to_tsquery('simple', $2) AS bible_refs
+),
+semantic_candidates AS (
+    SELECT article_url, position, embedding <=> $3::vector AS distance
+    FROM gotquestions_rag.passages
+    ORDER BY distance, article_url, position
+    LIMIT $4
+),
+lexical_candidates AS (
+    SELECT article_url, position,
+           ts_rank_cd(p.keywords, i.keywords)
+               + CASE WHEN p.bible_refs @@ i.bible_refs THEN 1 ELSE 0 END AS relevance
+    FROM gotquestions_rag.passages p CROSS JOIN input i
+    WHERE p.keywords @@ i.keywords OR p.bible_refs @@ i.bible_refs
+    ORDER BY relevance DESC, article_url, position
+    LIMIT $4
+),
+ranked AS (
+    SELECT article_url, position,
+           1.0 / (60 + row_number() OVER (ORDER BY distance, article_url, position)) AS score
+    FROM semantic_candidates
+    UNION ALL
+    SELECT article_url, position,
+           1.0 / (60 + row_number() OVER (ORDER BY relevance DESC, article_url, position))
+    FROM lexical_candidates
+),
+fused AS (
+    SELECT article_url, position, sum(score) AS score
+    FROM ranked
+    GROUP BY article_url, position
+),
+diverse AS (
+    SELECT *, row_number() OVER (PARTITION BY article_url ORDER BY score DESC, position) AS article_rank
+    FROM fused
+)
+SELECT a.question, a.url, d.position + 1 AS passage, d.score::float8 AS score, p.body AS text
+FROM diverse d
+JOIN gotquestions_rag.articles a ON a.url = d.article_url
+JOIN gotquestions_rag.passages p USING (article_url, position)
+WHERE d.article_rank <= 2
+ORDER BY d.score DESC, d.article_url, d.position
+LIMIT $5;
