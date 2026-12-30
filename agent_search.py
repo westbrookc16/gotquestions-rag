@@ -9,6 +9,7 @@ import os
 import re
 import subprocess
 import sys
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -52,6 +53,7 @@ class Question(BaseModel):
 @dataclass
 class Evidence:
     demo: bool = False
+    log_tool_io: bool = False
     passages: dict[int, Passage] = field(default_factory=dict)
     articles: dict[str, str] = field(default_factory=dict)
     passage_ids: dict[tuple[str, int], int] = field(default_factory=dict)
@@ -60,6 +62,14 @@ class Evidence:
         query = query.strip()
         if not query or len(query) > 2000:
             raise ModelRetry("Provide a query of 1 to 2,000 characters.")
+        trace = logfire.span("retrieval {tool}", tool=name, query=query) if self.log_tool_io else nullcontext()
+        with trace as span:
+            results = self.retrieve(name, query, url)
+            if span is not None:
+                span.set_attribute("results", results)
+            return results
+
+    def retrieve(self, name: str, query: str, url: str | None) -> list[dict]:
         if self.demo:
             rows = [{
                 "url": "https://example.invalid/grace",
@@ -190,7 +200,7 @@ def main() -> int:
     trace = not args.demo and bool(os.getenv("LOGFIRE_TOKEN"))
     if trace:
         logfire.configure(service_name="gotquestions-rag", console=False)
-    evidence = Evidence(demo=args.demo)
+    evidence = Evidence(demo=args.demo, log_tool_io=trace and os.getenv("LOGFIRE_TOOL_IO") == "1")
     try:
         output = build_agent(args.demo, trace).run_sync(
             request.model_dump_json(), deps=evidence,

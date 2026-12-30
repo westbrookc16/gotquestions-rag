@@ -60,6 +60,8 @@ The agent returns an answer with numbered citations or reports insufficient evid
 
 Add `LOGFIRE_TOKEN` from your Logfire project's write token to the project's `.env`, then run a live question from the CLI or web chat. In Logfire, look for the `gotquestions-rag` service for agent runs, model requests, and tool calls. Traces exclude prompts, responses, and tool arguments and results. The offline demo skips trace export. See the [Logfire setup guide](https://pydantic.dev/docs/ai/integrations/logfire/).
 
+Set `LOGFIRE_TOOL_IO=1` alongside the token to capture retrieval arguments and results. Look for `retrieval` spans nested under the tool calls. These spans can contain user-derived search queries and retrieved article excerpts.
+
 ## Ask a question
 
 ```powershell
