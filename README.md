@@ -36,20 +36,29 @@ npm --silent run search -- --json --limit 5 "What is the difference between grac
 - Live ingestion sends article questions and passages to OpenAI for embeddings. Repeat ingestion skips unchanged articles and atomically replaces passages for changed articles. Files missing from a later run stay indexed, so a limited run leaves the rest of the index intact.
 - Search embeds the question, combines exact cosine similarity with PostgreSQL keyword and Bible-reference matching, and returns up to six passages by default, with at most two per article. Scores are reciprocal rank fusion scores. The command returns retrieval results even when the corpus has no direct answer.
 
-## Learn PydanticAI with ranked search
+## Python agent
 
-Run from the repository root with uv. The script declares its Python dependencies inline.
+Run from the repository root with Python 3.11 or newer and uv. The script declares its Python dependencies inline.
 
 ```powershell
 uv run agent_search.py --demo "What is grace?"
 uv run agent_search.py "How do grace and mercy differ?"
+uv run agent_search.py --json "What does Romans 9:10-16 mean?"
 ```
 
-The demo uses PydanticAI's TestModel, which generates a placeholder query such as `a` and selects a fixed sample passage. After dependency installation it works offline.
+The demo uses a fixed question and sample passage to exercise all three tools without a database or API key. It works offline after dependency installation.
 
-The second command uses the existing PostgreSQL index and .env settings. OpenAI receives the question, search queries and retrieved passages. Embeddings and model requests incur charges.
+For live questions, follow the setup and ingestion steps above. The agent loads the same .env file and uses OPENAI_ANSWER_MODEL when set. Python runs the Pydantic AI workflow and calls the existing Node retrieval code against PostgreSQL. The model can make up to five tool calls.
 
-Follow `agent_search.py` starting at `run()`. The model chooses a query for the decorated tool, which calls the Node search CLI. Each printed search gives the model up to four passages. It can refine its query up to twice. The output validator checks the selected IDs against this run's results, then Python prints the original passages in the model's preferred order. Compare with `npm run search` using the same question to see how the ranking changes.
+- search_articles combines embeddings, keywords, and Bible references.
+- search_scripture_reference looks up indexed verses or ranges.
+- read_article returns up to six passages from an article ID found earlier in the run.
+
+The agent returns an answer with numbered citations or reports insufficient evidence. Python verifies that each numbered citation refers to a passage retrieved during the run. JSON output includes the cited excerpts and canonical URLs. Live questions and retrieved text are sent to OpenAI, and model and embedding requests can incur charges.
+
+### Logfire
+
+Add `LOGFIRE_TOKEN` from your Logfire project's write token to the project's `.env`, then run a live question from the CLI or web chat. In Logfire, look for the `gotquestions-rag` service for agent runs, model requests, and tool calls. Traces exclude prompts, responses, and tool arguments and results. The offline demo skips trace export. See the [Logfire setup guide](https://pydantic.dev/docs/ai/integrations/logfire/).
 
 ## Ask a question
 
@@ -70,15 +79,15 @@ The JSON result contains supported, answer and sources. Each bracketed number ma
 
 ## Local chat
 
-Run `npm start` and open http://127.0.0.1:3000. Set PORT to change the port. This single-user server listens only on loopback. Stop it with Ctrl+C.
+With Python 3.11+ and uv on PATH, run `npm start` and open http://127.0.0.1:3000. The first question may take longer while uv installs dependencies. Set PORT to change the port. This single-user server listens only on loopback. Stop it with Ctrl+C. Set `GOTQUESTIONS_DEMO=1` before starting the server to try the web chat with the fixed offline fixture.
 
 For voice chat, tap the microphone, allow access and speak in English. A pause sends the transcript automatically. Tap again while listening to cancel or while speaking to stop playback. Tap once per follow-up. Browser speech support varies, and the browser may use online services for recognition.
 
-Spoken and typed questions use the same /ask endpoint and JavaScript agent. The browser sends the transcript as text. For voice questions only, the server sends the completed answer without citation numbers to OpenAI for MP3 playback using gpt-4o-mini-tts. Speech generation incurs additional charges. Set OPENAI_TTS_VOICE in .env to change the default coral voice, then restart the server. Source citations stay on screen. Python and uv are only needed for the separate PydanticAI example.
+Spoken and typed questions use the same /ask endpoint and Python agent. The browser sends the transcript as text. For voice questions only, the server sends the completed answer without citation numbers to OpenAI for MP3 playback using gpt-4o-mini-tts. Speech generation incurs additional charges. Set OPENAI_TTS_VOICE in .env to change the default coral voice, then restart the server. Source citations stay on screen.
 
-Press Enter to send and Shift+Enter for a line break. Answers stream a paragraph at a time after citation IDs are checked. Select a citation to see the indexed passage and article link. New chat resets context. Completed chats and cited excerpts are saved in local storage for this browser and origin. Use Clear history to delete them.
+Press Enter to send and Shift+Enter for a line break. Chat shows a search status and then displays the complete answer after citation validation. Select a citation to see the indexed passage and article link. New chat resets context. Completed chats and cited excerpts are saved in local storage for this browser and origin. Use Clear history to delete them.
 
-Chat sends up to four previous exchanges to OpenAI for context along with the new question. Retrieved excerpts are shared with the planner and answer model. API keys and database credentials stay on the server.
+The agent receives up to four previous exchanges with the new question. Questions, history, and retrieved excerpts are shared with the OpenAI model. API keys and database credentials stay on the server.
 
 Run `node --test rag/agent.test.mjs rag/answer.test.mjs` for offline checks.
 

@@ -1,12 +1,33 @@
 import { createServer } from 'node:http';
+import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
-import { research } from './agent.mjs';
-import { answerQuestion } from './answer.mjs';
 
 const port = Number(process.env.PORT || 3000);
 const files = new Map([['/', 'index.html'], ['/chat.js', 'chat.js'], ['/style.css', 'style.css']]);
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
 const host = '127.0.0.1';
+
+function askAgent(question, history, signal) {
+  const args = ['run', 'agent_search.py', '--stdin'];
+  if (process.env.GOTQUESTIONS_DEMO === '1') args.push('--demo');
+  return new Promise((resolve, reject) => {
+    const child = execFile('uv', args, {
+      cwd: new URL('../', import.meta.url),
+      env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+      signal, timeout: 180_000,
+    }, (error, stdout, stderr) => {
+      if (error) return reject(new Error(stderr.trim() || error.message));
+      try {
+        resolve(JSON.parse(stdout));
+      } catch (error) {
+        reject(error);
+      }
+    });
+    child.stdin.on('error', reject);
+    child.stdin.end(JSON.stringify({ question, history }));
+  });
+}
+
 createServer(async (req, res) => {
   const fail = code => res.writeHead(code).end();
   const controller = new AbortController();
@@ -58,17 +79,10 @@ createServer(async (req, res) => {
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
     const send = event => res.write(JSON.stringify(event) + '\n');
     const signal = controller.signal;
-    const rows = await research(question, { history, signal, onStatus: status => send({ status }) });
+    send({ status: 'Searching GotQuestions…' });
+    const result = await askAgent(question, history, signal);
     signal.throwIfAborted();
-    send({ status: 'Reading passages…' });
-    function publish(result, done = false) {
-      const sources = result.sources.map(s => ({
-        ...s, text: rows.find(r => r.url === s.url && r.passage === s.passage).text,
-      }));
-      send({ ...result, sources, done });
-    }
-    const result = await answerQuestion(question, rows, { history, signal, onUpdate: publish });
-    publish(result, true);
+    send({ ...result, done: true });
     res.end();
   } catch (error) {
     if (res.destroyed) return;
