@@ -301,24 +301,31 @@ def send_event(event: dict) -> None:
 
 
 async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLimits) -> Answer:
-    """Preview complete, cited paragraphs while the model writes the structured answer."""
+    """Send answer previews to the browser and return the agent's final answer."""
+    # Track the answer tool's stream index, its JSON so far, and the last preview.
     output_index = None
     args = ""
     published = ""
+    # The context manager opens and closes the stream. The loop waits for each event.
     async with agent.run_stream_events(prompt, deps=evidence, usage_limits=limits) as events:
         async for event in events:
+            # Pydantic AI has accepted the final output. Return it to main().
             if isinstance(event, AgentRunResultEvent):
                 return event.result.output
+            # A retry starts a fresh draft. Tell the browser to clear any old preview.
             if isinstance(event, OutputToolResultEvent) and isinstance(event.part, RetryPromptPart):
                 output_index, args = None, ""
                 send_event({"reset": bool(published), "status": "Revising the answer…"})
                 published = ""
                 continue
+            # Pydantic AI runs the search tool. This branch reports its status.
             if isinstance(event, FunctionToolCallEvent):
                 status = TOOL_STATUS.get(event.part.tool_name)
                 if status:
                     send_event({"status": status})
                 continue
+            # The answer arrives as JSON arguments to submit_answer. Save its index
+            # so later chunks can be matched to the answer instead of other tools.
             if (isinstance(event, PartStartEvent) and isinstance(event.part, ToolCallPart)
                     and event.part.tool_name == ANSWER_TOOL):
                 output_index = event.index
@@ -329,7 +336,10 @@ async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLim
                   and isinstance(event.delta.args_delta, str)):
                 args += event.delta.args_delta
             else:
+                # Other stream events do not add to the draft answer.
                 continue
+            # A chunk can end partway through JSON. Wait for another event if the
+            # parser cannot yet recover a supported answer with text.
             try:
                 partial = from_json(args, allow_partial="trailing-strings")
             except ValueError:
@@ -342,8 +352,10 @@ async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLim
             # The trailing paragraph can still change, including its citations.
             paragraphs = PARAGRAPH_BREAK.split(answer.lstrip())[:-1]
             complete = "\n\n".join(paragraphs)
+            # Send a preview only when it has changed and all citations resolve.
             if complete == published or citation_issue(paragraphs, evidence):
                 continue
+            # The for/else block publishes only if no paragraph fails relevance.
             for paragraph in paragraphs:
                 if not await evidence.relevant(prompt, paragraph):
                     break
@@ -351,6 +363,7 @@ async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLim
                 published = complete
                 send_event({**answer_payload(Answer(supported=True, answer=complete), evidence),
                             "done": False})
+    # A normal run returns from the final-result branch above.
     raise RuntimeError("The agent stream ended without a final answer.")
 
 
