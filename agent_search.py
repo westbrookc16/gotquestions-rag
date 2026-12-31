@@ -15,6 +15,7 @@ import sys
 from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
+from time import perf_counter
 
 import logfire
 from dotenv import load_dotenv
@@ -100,12 +101,21 @@ class Evidence:
     relevance_agent: Agent[None, Relevance] | None = None
     relevance_cache: dict[tuple[int, ...], bool] = field(default_factory=dict)
     retrieval_calls: int = 0
+    retrieval_seconds: float = 0.0
+    relevance_seconds: float = 0.0
+    supplied_passages: list[dict] = field(default_factory=list)
+    supplied_question: str = ""
+    tools_enabled: bool = True
 
     async def paragraphs_relevant(self, prompt: str, paragraphs: list[str]) -> bool:
         citation_sets = dict.fromkeys(tuple(sorted(citation_ids(paragraph))) for paragraph in paragraphs)
         # Each check depends only on the question and its own set of citations.
-        results = await asyncio.gather(*(self.relevant(prompt, ids) for ids in citation_sets),
-                                       return_exceptions=True)
+        started = perf_counter()
+        try:
+            results = await asyncio.gather(*(self.relevant(prompt, ids) for ids in citation_sets),
+                                           return_exceptions=True)
+        finally:
+            self.relevance_seconds += perf_counter() - started
         for result in results:
             if isinstance(result, BaseException):
                 raise result
@@ -122,7 +132,8 @@ class Evidence:
             passages = [self.passages[citation].excerpt() for citation in ids]
             try:
                 result = await self.relevance_agent.run(
-                    json.dumps({"conversation": json.loads(prompt), "passages": passages}),
+                    json.dumps({"conversation": Question.model_validate_json(prompt).model_dump(),
+                                "passages": passages}),
                     usage_limits=UsageLimits(request_limit=2),
                 )
             except UnexpectedModelBehavior as error:
@@ -138,9 +149,15 @@ class Evidence:
         if not query or len(query) > 2000:
             raise ModelRetry("Provide a query of 1 to 2,000 characters.")
         self.retrieval_calls += 1
+        if name == "search_articles" and query == self.supplied_question:
+            return self.supplied_passages
         trace = logfire.span("retrieval {tool}", tool=name, query=query) if self.log_tool_io else nullcontext()
         with trace as span:
-            results = self.retrieve(name, query, url)
+            started = perf_counter()
+            try:
+                results = self.retrieve(name, query, url)
+            finally:
+                self.retrieval_seconds += perf_counter() - started
             if span is not None:
                 span.set_attribute("results", results)
             return results
@@ -187,7 +204,7 @@ def demo_model(messages, info):
         ToolCallPart("read_article", {"article_id": "article-1"}),
     ]
     step = sum(isinstance(message, ModelResponse) for message in messages)
-    if step < len(calls):
+    if info.function_tools and step < len(calls):
         return ModelResponse(parts=[calls[step]])
     return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, {
         "supported": True,
@@ -231,7 +248,10 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
             "or spiritual angle, do not search. Set supported to false and respond exactly: "
             f"{OUT_OF_SCOPE} "
             "'Is tennis a good sport?' is outside scope. 'Can Christians play competitive sports?' is in scope. "
-            "For in-scope questions, retrieve evidence before answering. Try another search if the first is weak. "
+            "For in-scope questions, use supplied passages when present. Otherwise retrieve evidence "
+            "before answering and try another search if the first is weak. "
+            "When limited to supplied passages, report insufficient evidence if they leave a material "
+            "part of the question unanswered. "
             "For a Bible chapter overview, start with a chapter lookup, then use sources "
             "that directly explain each portion. Describe gaps if the passages cover only part of the chapter. "
             f"You have up to {MAX_RETRIEVAL_CALLS} retrieval calls. Use them only while they add useful evidence. "
@@ -248,7 +268,7 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
     )
 
     async def within_retrieval_budget(ctx: RunContext[Evidence], tool: ToolDefinition) -> ToolDefinition | None:
-        if ctx.deps.retrieval_calls >= MAX_RETRIEVAL_CALLS:
+        if not ctx.deps.tools_enabled or ctx.deps.retrieval_calls >= MAX_RETRIEVAL_CALLS:
             return None
         return tool
 
@@ -318,6 +338,33 @@ def answer_payload(output: Answer, evidence: Evidence) -> dict:
 
 def send_event(event: dict) -> None:
     print(json.dumps(event, ensure_ascii=False), flush=True)
+
+
+async def final_answer(agent, request: Question, evidence: Evidence, limits: UsageLimits,
+                       fast: bool) -> tuple[Answer, str]:
+    if fast and not request.history and len(request.question.strip()) <= 2000:
+        question = request.question.strip()
+        passages = evidence.lookup("search_articles", question)
+        assert isinstance(passages, list)
+        evidence.supplied_passages = passages
+        evidence.supplied_question = question
+        evidence.retrieval_calls = 0
+        if evidence.supplied_passages:
+            prompt = json.dumps({**request.model_dump(), "passages": evidence.supplied_passages})
+            evidence.tools_enabled = False
+            try:
+                result = await agent.run(prompt, deps=evidence, usage_limits=UsageLimits(request_limit=2))
+                if result.output.supported or result.output.answer == OUT_OF_SCOPE:
+                    return result.output, "single_search"
+            except (UnexpectedModelBehavior, UsageLimitExceeded):
+                pass  # Let the full agent revise the answer or look for stronger evidence.
+            finally:
+                evidence.tools_enabled = True
+        path = "fallback"
+    else:
+        path = "full"
+    result = await agent.run(request.model_dump_json(), deps=evidence, usage_limits=limits)
+    return result.output, path
 
 
 async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLimits) -> Answer:
@@ -390,6 +437,8 @@ def main() -> int:
     parser.add_argument("--stream", action="store_true", help="Emit NDJSON events for a stdin request.")
     parser.add_argument("--demo", action="store_true", help="Exercise all tools with an offline fixture.")
     parser.add_argument("--json", action="store_true", help="Print the answer and sources as JSON.")
+    parser.add_argument("--fast", action="store_true", help="Try one search before a final-only answer.")
+    parser.add_argument("--timings", action="store_true", help="Include timing data in the final JSON.")
     args = parser.parse_args()
     if args.stdin == (args.question is not None):
         parser.error("provide a question or use --stdin")
@@ -412,6 +461,8 @@ def main() -> int:
     if trace:
         logfire.configure(service_name="gotquestions-rag", console=False)
     evidence = Evidence(demo=args.demo, log_tool_io=trace and os.getenv("LOGFIRE_TOOL_IO") == "1")
+    started = perf_counter()
+    path = "full"
     try:
         agent = build_agent(args.demo, trace)
         if not args.demo:
@@ -434,7 +485,7 @@ def main() -> int:
         if args.stream:
             output = asyncio.run(stream_answer(agent, prompt, evidence, limits))
         else:
-            output = agent.run_sync(prompt, deps=evidence, usage_limits=limits).output
+            output, path = asyncio.run(final_answer(agent, request, evidence, limits, args.fast))
     except APITimeoutError:
         print("Agent failed: OpenAI timed out.", file=sys.stderr)
         return 1
@@ -450,6 +501,15 @@ def main() -> int:
             logfire.force_flush(timeout_millis=2000)
 
     payload = answer_payload(output, evidence)
+    if args.timings:
+        total = perf_counter() - started
+        payload["timings"] = {
+            "path": path,
+            "retrievalMs": round(evidence.retrieval_seconds * 1000),
+            "relevanceMs": round(evidence.relevance_seconds * 1000),
+            "agentOtherMs": round((total - evidence.retrieval_seconds - evidence.relevance_seconds) * 1000),
+            "agentTotalMs": round(total * 1000),
+        }
     if args.stream:
         send_event({**payload, "done": True})
     elif args.json or args.stdin:

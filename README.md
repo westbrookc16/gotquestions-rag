@@ -148,6 +148,8 @@ For voice chat, open **Voice Assistant** from the chat page, select **Start voic
 
 Spoken and typed questions use the same `/ask` endpoint and Python agent. The Voice Assistant reads the final answer through OpenAI Realtime. The chat page’s **Play answer** button sends the answer text to `/speech` without citation numbers. The server generates an MP3 using `gpt-4o-mini-tts`. Speech generation incurs additional charges. Set `OPENAI_TTS_VOICE` in `.env` to change the default coral playback voice, then restart the server.
 
+Set `GOTQUESTIONS_VOICE_FAST_PATH=1` on the server to try one hybrid search before falling back to the full research agent when the initial evidence is insufficient. Both paths check citations and source relevance. The browser console’s **Voice answer timing (ms)** entry reports lookup stages and the elapsed time from speech-end detection to the start of the Realtime audio stream.
+
 Press Enter to send and Shift+Enter for a line break. Chat shows which retrieval tool is running and streams completed paragraphs after checking their citations. Select a citation to see the indexed passage and article link. New chat resets context. Completed chats and cited excerpts are saved in local storage for this browser and origin. Use Clear history to delete them.
 
 Select **Play answer** under any completed or saved answer to read it aloud using the same OpenAI voice. Select **Stop playback** to stop it.

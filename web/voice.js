@@ -59,10 +59,32 @@ async function handleEvent(connection, event) {
   }
   if (event.type === 'input_audio_buffer.speech_started') {
     connection.turn++;
+    connection.speechStoppedAt = undefined;
+    connection.answerTiming = undefined;
     connection.lookupError = undefined;
     status.textContent = 'Listening…';
   }
-  if (event.type === 'input_audio_buffer.speech_stopped') status.textContent = 'Thinking…';
+  if (event.type === 'input_audio_buffer.speech_stopped') {
+    connection.speechStoppedAt = performance.now();
+    status.textContent = 'Thinking…';
+  }
+  if (event.type === 'response.created' &&
+      event.response.metadata?.library_turn === String(connection.turn) && connection.answerTiming) {
+    connection.answerTiming.responseId = event.response.id;
+  }
+  if (event.type === 'output_audio_buffer.started' && connection.answerTiming?.responseId &&
+      connection.answerTiming.responseId === event.response_id) {
+    const { lookupStartedAt, answerRequestedAt, backend } = connection.answerTiming;
+    const now = performance.now();
+    console.info('Voice answer timing (ms)', {
+      ...backend,
+      beforeLookupMs: Math.round(lookupStartedAt - connection.speechStoppedAt),
+      lookupMs: Math.round(answerRequestedAt - lookupStartedAt),
+      audioStartupMs: Math.round(now - answerRequestedAt),
+      speechEndToAudioStartMs: Math.round(now - connection.speechStoppedAt),
+    });
+    connection.answerTiming = undefined;
+  }
   if (event.type !== 'response.done' || event.response.status !== 'completed') return;
   const calls = event.response.output.filter(item => item.type === 'function_call');
   if (!calls.length) {
@@ -71,6 +93,7 @@ async function handleEvent(connection, event) {
   }
 
   const turn = connection.turn;
+  const lookupStartedAt = performance.now();
   status.textContent = 'Searching the library…';
   const results = await Promise.all(calls.map(async call => {
     try {
@@ -106,13 +129,23 @@ async function handleEvent(connection, event) {
       },
     }));
   }
-  if (currentTurn) connection.channel.send(JSON.stringify({
-    type: 'response.create',
-    response: {
-      tool_choice: 'none',
-      instructions: 'Read the latest library answer aloud as written, without a preamble or extra commentary. If the lookup returned an error, briefly explain it and invite the user to try again.',
-    },
-  }));
+  if (currentTurn) {
+    if (!connection.lookupError && connection.speechStoppedAt !== undefined) {
+      connection.answerTiming = {
+        lookupStartedAt,
+        answerRequestedAt: performance.now(),
+        backend: results.find(item => item.result)?.result.timings,
+      };
+    }
+    connection.channel.send(JSON.stringify({
+      type: 'response.create',
+      response: {
+        metadata: { library_turn: String(turn) },
+        tool_choice: 'none',
+        instructions: 'Read the latest library answer aloud as written, without a preamble or extra commentary. If the lookup returned an error, briefly explain it and invite the user to try again.',
+      },
+    }));
+  }
 }
 
 start.addEventListener('click', async () => {

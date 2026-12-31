@@ -75,6 +75,10 @@ function reserveRequest(route, res) {
 function askAgent(question, history, signal, send) {
   const args = ['run', 'agent_search.py', '--stdin'];
   if (send) args.push('--stream');
+  else {
+    args.push('--timings');
+    if (process.env.GOTQUESTIONS_VOICE_FAST_PATH === '1') args.push('--fast');
+  }
   if (process.env.GOTQUESTIONS_DEMO === '1') args.push('--demo');
   return new Promise((resolve, reject) => {
     let final;
@@ -235,8 +239,10 @@ createServer(async (req, res) => {
     const send = stream ? event => res.write(JSON.stringify(event) + '\n') : undefined;
     const signal = controller.signal;
     send?.({ status: 'Waiting for the answer model…' });
+    const started = performance.now();
     const result = await askAgent(question, history, signal, send);
     signal.throwIfAborted();
+    if (result.timings) result.timings.serverMs = Math.round(performance.now() - started);
     res.end(JSON.stringify(result) + '\n');
   } catch (error) {
     if (res.destroyed) return;
