@@ -1,0 +1,10 @@
+**
+!Dockerfile
+!package.json
+!package-lock.json
+!agent_search.py
+!agent_search.py.lock
+!rag/
+!rag/**
+!web/
+!web/**

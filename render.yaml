@@ -1,0 +1,24 @@
+services:
+  - type: web
+    name: gotquestions-rag
+    runtime: docker
+    region: oregon
+    plan: starter
+    healthCheckPath: /healthz
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: gotquestions-index
+          property: connectionString
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: PILOT_PASSWORD
+        generateValue: true
+
+databases:
+  - name: gotquestions-index
+    region: oregon
+    plan: basic-256mb
+    postgresMajorVersion: "17"
+    diskSizeGB: 5
+    ipAllowList: []

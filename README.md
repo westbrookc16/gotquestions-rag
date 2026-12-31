@@ -54,7 +54,7 @@ For live questions, follow the setup and ingestion steps above. The agent loads 
 - search_scripture_reference looks up indexed verses or ranges.
 - read_article returns up to six passages from an article ID found earlier in the run.
 
-The agent returns an answer with numbered citations or reports insufficient evidence. Python verifies that each numbered citation refers to a passage retrieved during the run. JSON output includes the cited excerpts and canonical URLs. Live questions and retrieved text are sent to OpenAI, and model and embedding requests can incur charges.
+The agent returns an answer with numbered citations or reports insufficient evidence. Python verifies that each numbered citation refers to a passage retrieved during the run. A separate model check verifies that the cited excerpts address the question before they appear in an answer. This can add latency and model usage. JSON output includes the cited excerpts and canonical URLs. Live questions and retrieved text are sent to OpenAI, and model and embedding requests can incur charges.
 
 ### Logfire
 
@@ -94,4 +94,15 @@ Select **Play answer** under any completed or saved answer to read it aloud usin
 The agent receives up to four previous exchanges with the new question. Questions, history, and retrieved excerpts are shared with the OpenAI model. API keys and database credentials stay on the server.
 
 Run `node --test rag/agent.test.mjs rag/answer.test.mjs` for offline checks.
+
+## Render pilot
+
+[render.yaml](render.yaml) defines a paid Starter Docker web service and a paid Basic PostgreSQL 17 database in Oregon with 5 GB of storage. Check the plan and region before creating the Blueprint. The image installs Node and locked Python dependencies at build time. The Blueprint connects the app to Postgres over Render's private network. Local Markdown, database dumps, and `.env` stay outside the image.
+
+1. Push this configuration to the GitHub branch you want Render to track. In the Render Dashboard, create a Blueprint from that branch and enter `OPENAI_API_KEY` when prompted. Add `LOGFIRE_TOKEN` in the service's Environment settings if you want traces.
+2. Open the HTTPS service URL. Sign in with username `pilot` and the generated `PILOT_PASSWORD` from the service's Environment settings. This is a shared pilot login for the chat and both API endpoints.
+3. Seed the database before testing live retrieval. Temporarily allow your public IP in the database's Networking settings and use the external database URL over TLS. Restore an existing index into the new database, or set `DATABASE_URL` in a separate local PowerShell session to that external URL with `sslmode=require` and run `npm run ingest -- --dir data/gotquestions`. The ingestion command enables pgvector and initializes the schema. Remove the temporary IP rule after seeding.
+4. Ask a known indexed question and verify that a cited answer streams. Use **Play answer** to check speech. If Logfire is enabled, check the resulting trace.
+
+Render provides the default HTTPS origin automatically. For a custom domain, set `PUBLIC_ORIGIN` to its HTTPS origin. Render uses `/healthz` to check that the web process is responding.
 
