@@ -11,6 +11,10 @@ function save() {
 class RequestError extends Error {}
 async function checkResponse(response) {
   if (response.ok) return;
+  if (response.status === 401) {
+    $('#signIn').hidden = false;
+    throw new RequestError('Sign in to use the pilot.');
+  }
   if (response.status === 429) {
     const result = await response.json().catch(() => null);
     throw new RequestError(result?.error || 'The pilot is busy. Try again later.');

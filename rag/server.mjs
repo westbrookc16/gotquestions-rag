@@ -126,13 +126,6 @@ createServer(async (req, res) => {
     const requestHost = req.headers.host;
     const allowedHosts = publicOrigin ? [publicOrigin.host] : [host + ':' + port, 'localhost:' + port];
     if (!allowedHosts.includes(requestHost)) return fail(403);
-    if (expected) {
-      const authorization = req.headers.authorization?.match(/^Basic ([A-Za-z0-9+/=]+)$/i);
-      if (!authorization || !timingSafeEqual(expected, digest(Buffer.from(authorization[1], 'base64')))) {
-        res.setHeader('WWW-Authenticate', 'Basic realm="GotQuestions pilot", charset="UTF-8"');
-        return fail(401);
-      }
-    }
     if (req.method === 'GET' && files.has(req.url)) {
       const file = files.get(req.url);
       res.setHeader('Content-Type', types[file.split('.')[1]] + '; charset=utf-8');
@@ -142,7 +135,22 @@ createServer(async (req, res) => {
         : content);
     }
     const realtime = voiceEnabled && req.url === '/voice/session';
-    if (req.method !== 'POST' || (!realtime && !['/ask', '/speech'].includes(req.url))) return fail(404);
+    const signIn = expected && req.method === 'GET' &&
+      (req.url === '/sign-in' || (voiceEnabled && req.url === '/sign-in?next=voice'));
+    if (!signIn && (req.method !== 'POST' || (!realtime && !['/ask', '/speech'].includes(req.url)))) {
+      return fail(404);
+    }
+    if (expected) {
+      const authorization = req.headers.authorization?.match(/^Basic ([A-Za-z0-9+/=]+)$/i);
+      if (!authorization || !timingSafeEqual(expected, digest(Buffer.from(authorization[1], 'base64')))) {
+        res.setHeader('WWW-Authenticate', 'Basic realm="GotQuestions pilot", charset="UTF-8"');
+        return fail(401);
+      }
+    }
+    if (signIn) {
+      res.setHeader('Location', req.url === '/sign-in' ? '/' : '/voice');
+      return fail(303);
+    }
     if (req.headers.origin !== (publicOrigin?.origin ?? 'http://' + requestHost) ||
         req.headers['content-type'] !== 'application/json') return fail(403);
     let raw = '';
