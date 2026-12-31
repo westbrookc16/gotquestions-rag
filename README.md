@@ -144,7 +144,7 @@ Set `LOGFIRE_TOOL_IO=1` alongside the token to capture retrieval arguments and r
 
 With Python 3.11+ and uv on PATH, run `npm start` and open http://127.0.0.1:3000. The first question may take longer while uv installs dependencies. Set PORT to change the port. This single-user server listens only on loopback. Stop it with Ctrl+C. Set `GOTQUESTIONS_DEMO=1` before starting the server to try the web chat with the fixed offline fixture.
 
-For local voice chat, open **Voice Assistant** from the chat page, select **Start voice**, and allow microphone access. Ask questions aloud and select **End voice** when finished.
+For voice chat, open **Voice Assistant** from the chat page, select **Start voice**, and allow microphone access. Ask questions aloud and select **End voice** when finished.
 
 Spoken and typed questions use the same `/ask` endpoint and Python agent. The Voice Assistant reads the final answer through OpenAI Realtime. The chat page’s **Play answer** button sends the answer text to `/speech` without citation numbers. The server generates an MP3 using `gpt-4o-mini-tts`. Speech generation incurs additional charges. Set `OPENAI_TTS_VOICE` in `.env` to change the default coral playback voice, then restart the server.
 
@@ -165,7 +165,7 @@ The agent receives up to four previous exchanges with the new question. Question
 
 Render provides the default HTTPS origin automatically. For a custom domain, set `PUBLIC_ORIGIN` to its HTTPS origin. Render uses `/healthz` to check that the web process is responding.
 
-The hosted pilot allows 30 chat requests and 60 speech requests per rolling hour, with up to two active requests per route. The shared login shares these budgets. Set `PILOT_ASK_PER_HOUR` or `PILOT_SPEECH_PER_HOUR` in Render to change the hourly defaults. Each accepted request counts, including failed or canceled requests and each speech chunk for a long answer. The browser shows a retry message when a limit is reached.
+The hosted pilot allows 30 chat requests, 60 speech requests, and 30 voice session starts per rolling hour, with up to two active HTTP requests per route. These budgets are shared across users of the pilot login. Set `PILOT_ASK_PER_HOUR`, `PILOT_SPEECH_PER_HOUR`, or `PILOT_VOICE_SESSIONS_PER_HOUR` in Render to change the hourly defaults. Each accepted request counts, including failed or canceled requests and each speech chunk for a long answer.
 
 Limits are tracked in memory per web process and reset on restart. Keep this setup on one instance for a shared pilot budget. Loopback development is unrestricted by these pilot limits.
 

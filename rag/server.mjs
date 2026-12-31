@@ -10,7 +10,7 @@ const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
 const publicUrl = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL;
 const publicOrigin = publicUrl ? new URL(publicUrl) : null;
 const host = publicOrigin ? '0.0.0.0' : '127.0.0.1';
-const voiceEnabled = !publicOrigin && process.env.GOTQUESTIONS_DEMO !== '1';
+const voiceEnabled = process.env.GOTQUESTIONS_DEMO !== '1';
 if (voiceEnabled) {
   files.set('/voice', 'voice.html');
   files.set('/voice.js', 'voice.js');
@@ -36,6 +36,7 @@ const maxConcurrent = 2;
 const limits = new Map([
   ['/ask', { hourly: positiveLimit('PILOT_ASK_PER_HOUR', 30), active: 0, starts: [] }],
   ['/speech', { hourly: positiveLimit('PILOT_SPEECH_PER_HOUR', 60), active: 0, starts: [] }],
+  ['/voice/session', { hourly: positiveLimit('PILOT_VOICE_SESSIONS_PER_HOUR', 30), active: 0, starts: [] }],
 ]);
 
 function positiveLimit(name, fallback) {
@@ -152,6 +153,11 @@ createServer(async (req, res) => {
     if (realtime) {
       if (typeof sdp !== 'string' || !sdp.startsWith('v=0')) return fail(400);
       if (!process.env.OPENAI_API_KEY) return fail(503);
+      controller.signal.throwIfAborted();
+      if (publicOrigin) {
+        release = reserveRequest(req.url, res);
+        if (!release) return;
+      }
       const form = new FormData();
       form.set('sdp', sdp);
       form.set('session', JSON.stringify({
