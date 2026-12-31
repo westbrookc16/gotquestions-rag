@@ -1,6 +1,6 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>GotQuestions · Bible study</title><link rel="stylesheet" href="/style.css"><script defer src="/chat.js"></script></head>
+<title>GotQuestions · Bible study</title><link rel="stylesheet" href="/style.css"><script type="module" src="/chat.js"></script></head>
 <body>
 <aside id="sidebar">
 <div class="brand"><svg width="33" height="33" viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M16 27Q10 23 2 24V7Q10 6 16 10Q22 6 30 7V24Q22 23 16 27V10M6 3Q12 3 16 6Q20 3 26 3"/></svg>GotQuestions</div>
@@ -29,7 +29,7 @@
 <div id="dock"><div id="voiceStatus" role="status"></div>
 <form><textarea maxlength="1500" rows="1" placeholder="Ask a question about the Bible…" aria-label="Your question" required></textarea>
 <button id="send" aria-label="Send question">↑</button></form>
-<a id="signIn" href="/sign-in" hidden>Sign in to use the pilot</a>
+<div id="browserCheck" hidden></div>
 <!-- voice-assistant-link -->
 <small>Answer playback uses an AI-generated OpenAI voice. Check answers against the linked sources.</small></div>
 </main></body></html>

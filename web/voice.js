@@ -1,9 +1,10 @@
+import { apiFetch } from './api.js';
+
 const start = document.querySelector('#send');
 const stop = document.querySelector('#stop');
 const status = document.querySelector('#status');
 const audio = document.querySelector('#audio');
 const answer = document.querySelector('#answer');
-const signIn = document.querySelector('#signIn');
 let active;
 
 function end(message) {
@@ -19,16 +20,12 @@ function end(message) {
 }
 
 async function lookup(question, signal) {
-  const response = await fetch('/ask', {
+  const response = await apiFetch('/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ question, stream: false }),
     signal,
   });
-  if (response.status === 401) {
-    signIn.hidden = false;
-    throw new Error('Sign in to use the pilot.');
-  }
   if (!response.ok) throw new Error('Could not search the library.');
   const result = await response.json();
   if (result.error) throw new Error(result.error);
@@ -199,16 +196,12 @@ start.addEventListener('click', async () => {
     };
     const offer = await peer.createOffer();
     await peer.setLocalDescription(offer);
-    const response = await fetch('/voice/session', {
+    const response = await apiFetch('/voice/session', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ sdp: offer.sdp }),
       signal: controller.signal,
     });
-    if (response.status === 401) {
-      signIn.hidden = false;
-      throw new Error('Sign in to use the pilot.');
-    }
     if (!response.ok) throw new Error('Could not start the voice session (' + response.status + ').');
     await peer.setRemoteDescription({ type: 'answer', sdp: await response.text() });
   } catch (error) {

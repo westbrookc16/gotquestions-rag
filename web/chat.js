@@ -1,3 +1,5 @@
+import { apiFetch, BrowserVerificationError } from './api.js';
+
 const $ = selector => document.querySelector(selector);
 const input = $('textarea'), scroll = $('#scroll'), article = $('article');
 const mobile = matchMedia('(max-width:760px)');
@@ -11,10 +13,6 @@ function save() {
 class RequestError extends Error {}
 async function checkResponse(response) {
   if (response.ok) return;
-  if (response.status === 401) {
-    $('#signIn').hidden = false;
-    throw new RequestError('Sign in to use the pilot.');
-  }
   if (response.status === 429) {
     const result = await response.json().catch(() => null);
     throw new RequestError(result?.error || 'The pilot is busy. Try again later.');
@@ -145,7 +143,7 @@ async function ask(question) {
     const history = current.slice(-4).map(({question, answer}) => ({question, answer}));
     const started = performance.now();
     let firstCitedParagraphMs = null;
-    const response = await fetch('/ask', {
+    const response = await apiFetch('/ask', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({question, history}), signal:controller.signal,
     });
@@ -189,7 +187,7 @@ async function ask(question) {
     if (controller !== request) return;
     reply.replaceChildren(progress);
     if (controller.signal.aborted) report('Answer stopped.');
-    else if (error instanceof RequestError) report(error.message);
+    else if (error instanceof RequestError || error instanceof BrowserVerificationError) report(error.message);
     else report('Could not finish the answer. Check the server terminal.');
     add(reply, 'button', 'Try again').onclick = () => ask(question);
   } finally {
@@ -267,7 +265,7 @@ async function speak(answer, button) {
         else if (space > 0) end = space;
       }
       voiceStatus('Preparing OpenAI voice…');
-      const response = await fetch('/speech', {
+      const response = await apiFetch('/speech', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: text.slice(0, end) }), signal,
       });
@@ -301,7 +299,7 @@ async function speak(answer, button) {
     if (!signal.aborted) stopVoice();
   } catch (error) {
     if (signal.aborted) return;
-    if (error instanceof RequestError) stopVoice(error.message);
+    if (error instanceof RequestError || error instanceof BrowserVerificationError) stopVoice(error.message);
     else if (error.name === 'NotAllowedError') stopVoice('Allow audio playback in your browser for this site.');
     else stopVoice('OpenAI voice playback failed. Check the server terminal.');
   }

@@ -1,11 +1,11 @@
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
-import { createHash, timingSafeEqual } from 'node:crypto';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
 const port = Number(process.env.PORT || 3000);
-const files = new Map([['/', 'index.html'], ['/chat.js', 'chat.js'], ['/style.css', 'style.css']]);
+const files = new Map([['/', 'index.html'], ['/chat.js', 'chat.js'], ['/api.js', 'api.js'], ['/style.css', 'style.css']]);
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
 const publicUrl = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL;
 const publicOrigin = publicUrl ? new URL(publicUrl) : null;
@@ -15,13 +15,45 @@ if (voiceEnabled) {
   files.set('/voice', 'voice.html');
   files.set('/voice.js', 'voice.js');
 }
-const password = process.env.PILOT_PASSWORD;
+const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY;
+const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
+const turnstileEnabled = publicOrigin && /^[\w-]+$/.test(turnstileSiteKey ?? '') && turnstileSecret;
 if ((process.env.RENDER === 'true' && !publicOrigin) ||
-    (publicOrigin && (publicOrigin.protocol !== 'https:' || !password))) {
-  throw new Error('Hosted chat requires an HTTPS public origin and PILOT_PASSWORD.');
+    (publicOrigin && publicOrigin.protocol !== 'https:')) {
+  throw new Error('Hosted chat requires an HTTPS public origin.');
 }
-const digest = value => createHash('sha256').update(value).digest();
-const expected = publicOrigin ? digest('pilot:' + password) : null;
+const sessionMaxAge = 30 * 60;
+const sessionCookie = '__Host-gotquestions';
+const sessionSignature = expires => createHmac('sha256', turnstileSecret)
+  .update('gotquestions-api-session:' + expires).digest('hex');
+
+function hasApiSession(cookieHeader = '') {
+  const session = cookieHeader.split(';').map(cookie => cookie.trim())
+    .find(cookie => cookie.startsWith(sessionCookie + '='))?.slice(sessionCookie.length + 1);
+  const match = session?.match(/^(\d+)\.([a-f0-9]{64})$/);
+  return !!match && Number(match[1]) > Math.floor(Date.now() / 1000) &&
+    timingSafeEqual(Buffer.from(match[2], 'hex'), Buffer.from(sessionSignature(match[1]), 'hex'));
+}
+
+let activeVerifications = 0;
+async function verifyTurnstile(token, signal) {
+  activeVerifications++;
+  try {
+    const response = await fetch('https://challenges.cloudflare.com/turnstile/v0/siteverify', {
+      method: 'POST',
+      body: new URLSearchParams({ secret: turnstileSecret, response: token }),
+      signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+    });
+    if (!response.ok) return 502;
+    const result = await response.json();
+    return result.success === true && result.hostname === publicOrigin.hostname &&
+      result.action === 'api_session' ? 204 : 403;
+  } catch {
+    return 502;
+  } finally {
+    activeVerifications--;
+  }
+}
 const answerErrors = [
   [/answer validation:|maximum output retries/i,
     'The model could not finish an answer with valid citations. Try asking about a smaller part of the chapter.'],
@@ -47,7 +79,7 @@ function positiveLimit(name, fallback) {
   return value;
 }
 
-// The pilot has a shared login, so each route has one rolling budget per process.
+// Each hosted API route shares one rolling budget per process.
 function reserveRequest(route, res) {
   const limit = limits.get(route);
   const now = performance.now();
@@ -119,7 +151,11 @@ createServer(async (req, res) => {
   const controller = new AbortController();
   let release;
   res.on('close', () => controller.abort());
-  res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
+  let csp = "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'";
+  if (turnstileEnabled) {
+    csp += "; script-src 'self' https://challenges.cloudflare.com; frame-src https://challenges.cloudflare.com";
+  }
+  res.setHeader('Content-Security-Policy', csp);
   res.setHeader('Cache-Control', 'no-store');
   try {
     if (req.method === 'GET' && req.url === '/healthz') return fail(204);
@@ -129,37 +165,43 @@ createServer(async (req, res) => {
     if (req.method === 'GET' && files.has(req.url)) {
       const file = files.get(req.url);
       res.setHeader('Content-Type', types[file.split('.')[1]] + '; charset=utf-8');
-      const content = await readFile(new URL('../web/' + file, import.meta.url), 'utf8');
-      return res.end(file === 'index.html' && voiceEnabled
-        ? content.replace('<!-- voice-assistant-link -->', '<a class="voice-link" href="/voice">Voice Assistant</a>')
-        : content);
+      let content = await readFile(new URL('../web/' + file, import.meta.url), 'utf8');
+      if (file === 'index.html' && voiceEnabled) {
+        content = content.replace('<!-- voice-assistant-link -->', '<a class="voice-link" href="/voice">Voice Assistant</a>');
+      }
+      if (turnstileEnabled && file.endsWith('.html')) {
+        content = content.replace('</head>', '<meta name="turnstile-site-key" content="' + turnstileSiteKey + '"></head>');
+      }
+      return res.end(content);
     }
     const realtime = voiceEnabled && req.url === '/voice/session';
-    const signIn = expected && req.method === 'GET' &&
-      (req.url === '/sign-in' || (voiceEnabled && req.url === '/sign-in?next=voice'));
-    if (!signIn && (req.method !== 'POST' || (!realtime && !['/ask', '/speech'].includes(req.url)))) {
+    const verify = publicOrigin && req.url === '/api/session';
+    if (req.method !== 'POST' || (!verify && !realtime && !['/ask', '/speech'].includes(req.url))) {
       return fail(404);
-    }
-    if (expected) {
-      const authorization = req.headers.authorization?.match(/^Basic ([A-Za-z0-9+/=]+)$/i);
-      if (!authorization || !timingSafeEqual(expected, digest(Buffer.from(authorization[1], 'base64')))) {
-        res.setHeader('WWW-Authenticate', 'Basic realm="GotQuestions pilot", charset="UTF-8"');
-        return fail(401);
-      }
-    }
-    if (signIn) {
-      res.setHeader('Location', req.url === '/sign-in' ? '/' : '/voice');
-      return fail(303);
     }
     if (req.headers.origin !== (publicOrigin?.origin ?? 'http://' + requestHost) ||
         req.headers['content-type'] !== 'application/json') return fail(403);
+    if (publicOrigin && !turnstileEnabled) return fail(503);
+    if (publicOrigin && !verify && !hasApiSession(req.headers.cookie)) return fail(401);
     let raw = '';
     req.setEncoding('utf8');
     for await (const chunk of req) {
       raw += chunk;
       if (raw.length > 64000) return fail(413);
     }
-    const { question, history = [], text, sdp, stream = true } = JSON.parse(raw) ?? {};
+    const { question, history = [], text, sdp, stream = true, token } = JSON.parse(raw) ?? {};
+    if (verify) {
+      if (typeof token !== 'string' || !token || token.length > 2048) return fail(400);
+      if (activeVerifications >= 10) return fail(429);
+      const status = await verifyTurnstile(token, controller.signal);
+      if (res.destroyed) return;
+      if (status === 204) {
+        const expires = Math.floor(Date.now() / 1000) + sessionMaxAge;
+        res.setHeader('Set-Cookie', sessionCookie + '=' + expires + '.' + sessionSignature(expires) +
+          '; Path=/; Max-Age=' + sessionMaxAge + '; Secure; HttpOnly; SameSite=Strict');
+      }
+      return fail(status);
+    }
     if (realtime) {
       if (typeof sdp !== 'string' || !sdp.startsWith('v=0')) return fail(400);
       if (!process.env.OPENAI_API_KEY) return fail(503);
