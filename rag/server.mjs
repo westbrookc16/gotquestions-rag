@@ -73,12 +73,10 @@ function reserveRequest(route, res) {
 // Python reads one JSON request from stdin and writes JSON lines to stdout.
 // The final answer is returned only after the subprocess exits successfully.
 function askAgent(question, history, signal, send) {
-  const args = ['run', 'agent_search.py', '--stdin'];
+  const args = ['run', 'agent_search.py', '--stdin', '--timings'];
   if (send) args.push('--stream');
-  else {
-    args.push('--timings');
-    if (process.env.GOTQUESTIONS_VOICE_FAST_PATH === '1') args.push('--fast');
-  }
+  const fast = send ? process.env.GOTQUESTIONS_TEXT_FAST_PATH : process.env.GOTQUESTIONS_VOICE_FAST_PATH;
+  if (fast === '1' && !history.length) args.push('--fast');
   if (process.env.GOTQUESTIONS_DEMO === '1') args.push('--demo');
   return new Promise((resolve, reject) => {
     let final;

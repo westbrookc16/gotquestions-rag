@@ -150,6 +150,8 @@ Spoken and typed questions use the same `/ask` endpoint and Python agent. The Vo
 
 Set `GOTQUESTIONS_VOICE_FAST_PATH=1` on the server to try one hybrid search before falling back to the full research agent when the initial evidence is insufficient. Both paths check citations and source relevance. The browser console’s **Voice answer timing (ms)** entry reports lookup stages and the elapsed time from speech-end detection to the start of the Realtime audio stream.
 
+Set `GOTQUESTIONS_TEXT_FAST_PATH=1` to try the same approach on the first question in a text chat. Validated paragraphs still stream as they become available. Follow-ups use the full agent. The browser console’s **Text answer timing (ms)** entry reports the time from sending the question to the first cited paragraph and to the complete answer.
+
 Press Enter to send and Shift+Enter for a line break. Chat shows which retrieval tool is running and streams completed paragraphs after checking their citations. Select a citation to see the indexed passage and article link. New chat resets context. Completed chats and cited excerpts are saved in local storage for this browser and origin. Use Clear history to delete them.
 
 Select **Play answer** under any completed or saved answer to read it aloud using the same OpenAI voice. Select **Stop playback** to stop it.

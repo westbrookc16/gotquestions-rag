@@ -340,9 +340,16 @@ def send_event(event: dict) -> None:
     print(json.dumps(event, ensure_ascii=False), flush=True)
 
 
-async def final_answer(agent, request: Question, evidence: Evidence, limits: UsageLimits,
-                       fast: bool) -> tuple[Answer, str]:
+async def run_answer(agent, request: Question, evidence: Evidence, limits: UsageLimits,
+                     *, fast: bool, stream: bool) -> tuple[Answer, str]:
+    async def run(prompt: str, usage_limits: UsageLimits) -> Answer:
+        if stream:
+            return await stream_answer(agent, prompt, evidence, usage_limits)
+        return (await agent.run(prompt, deps=evidence, usage_limits=usage_limits)).output
+
     if fast and not request.history and len(request.question.strip()) <= 2000:
+        if stream:
+            send_event({"status": "Searching articles and sermons…"})
         question = request.question.strip()
         passages = evidence.lookup("search_articles", question)
         assert isinstance(passages, list)
@@ -353,18 +360,19 @@ async def final_answer(agent, request: Question, evidence: Evidence, limits: Usa
             prompt = json.dumps({**request.model_dump(), "passages": evidence.supplied_passages})
             evidence.tools_enabled = False
             try:
-                result = await agent.run(prompt, deps=evidence, usage_limits=UsageLimits(request_limit=2))
-                if result.output.supported or result.output.answer == OUT_OF_SCOPE:
-                    return result.output, "single_search"
+                answer = await run(prompt, UsageLimits(request_limit=2))
+                if answer.supported or answer.answer == OUT_OF_SCOPE:
+                    return answer, "single_search"
             except (UnexpectedModelBehavior, UsageLimitExceeded):
                 pass  # Let the full agent revise the answer or look for stronger evidence.
             finally:
                 evidence.tools_enabled = True
         path = "fallback"
+        if stream:
+            send_event({"reset": True, "status": "Looking for more sources…"})
     else:
         path = "full"
-    result = await agent.run(request.model_dump_json(), deps=evidence, usage_limits=limits)
-    return result.output, path
+    return await run(request.model_dump_json(), limits), path
 
 
 async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLimits) -> Answer:
@@ -437,7 +445,7 @@ def main() -> int:
     parser.add_argument("--stream", action="store_true", help="Emit NDJSON events for a stdin request.")
     parser.add_argument("--demo", action="store_true", help="Exercise all tools with an offline fixture.")
     parser.add_argument("--json", action="store_true", help="Print the answer and sources as JSON.")
-    parser.add_argument("--fast", action="store_true", help="Try one search before a final-only answer.")
+    parser.add_argument("--fast", action="store_true", help="Try one search for a new question.")
     parser.add_argument("--timings", action="store_true", help="Include timing data in the final JSON.")
     args = parser.parse_args()
     if args.stdin == (args.question is not None):
@@ -480,12 +488,9 @@ def main() -> int:
                     "and comes from the requested source, if the user named one."
                 ),
             )
-        prompt = request.model_dump_json()
         limits = UsageLimits(request_limit=9)
-        if args.stream:
-            output = asyncio.run(stream_answer(agent, prompt, evidence, limits))
-        else:
-            output, path = asyncio.run(final_answer(agent, request, evidence, limits, args.fast))
+        output, path = asyncio.run(run_answer(agent, request, evidence, limits,
+                                              fast=args.fast, stream=args.stream))
     except APITimeoutError:
         print("Agent failed: OpenAI timed out.", file=sys.stderr)
         return 1

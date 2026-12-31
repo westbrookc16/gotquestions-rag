@@ -139,6 +139,8 @@ async function ask(question) {
   scroll.scrollTop = scroll.scrollHeight;
   try {
     const history = current.slice(-4).map(({question, answer}) => ({question, answer}));
+    const started = performance.now();
+    let firstCitedParagraphMs = null;
     const response = await fetch('/ask', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({question, history}), signal:controller.signal,
@@ -155,11 +157,22 @@ async function ask(question) {
         if (event.error) throw new RequestError(event.error);
         if (event.reset) reply.replaceChildren(progress);
         if (event.status) report(event.status);
-        else render(reply, event);
+        else {
+          render(reply, event);
+          if (firstCitedParagraphMs === null && event.sources?.length) {
+            firstCitedParagraphMs = Math.round(performance.now() - started);
+          }
+        }
         if (bottom) scroll.scrollTop = scroll.scrollHeight;
         if (event.done) {
           if (!controller.signal.aborted) $('#answerStatus').textContent = 'Answer complete.';
-          current.push({question, ...event});
+          const { timings, ...answer } = event;
+          console.info('Text answer timing (ms)', {
+            ...timings,
+            firstCitedParagraphMs,
+            completeMs: Math.round(performance.now() - started),
+          });
+          current.push({question, ...answer});
           chats = [current, ...chats.filter(chat => chat !== current)];
           menu();
           save();
