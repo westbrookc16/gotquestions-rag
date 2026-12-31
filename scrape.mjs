@@ -5,19 +5,27 @@ import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
+import { bibleRefCommentaryUrl } from './rag/content.mjs';
 
-const origin = 'https://www.gotquestions.org';
-const agent = 'GotQuestionsRagExporter';
-const robotsUrl = origin + '/robots.txt';
 const { values } = parseArgs({ options: {
-  out: { type: 'string', default: 'data/gotquestions' },
+  source: { type: 'string', default: 'gotquestions' },
+  out: { type: 'string' },
   limit: { type: 'string' },
   delay: { type: 'string', default: '2' },
   url: { type: 'string', multiple: true },
   help: { type: 'boolean', short: 'h' },
 } });
+if (!['gotquestions', 'bibleref'].includes(values.source)) {
+  throw new Error('--source must be gotquestions or bibleref.');
+}
+const bibleRef = values.source === 'bibleref';
+const origin = bibleRef ? 'https://www.bibleref.com' : 'https://www.gotquestions.org';
+const agent = bibleRef ? 'BibleRefCommentaryExporter' : 'GotQuestionsRagExporter';
+const robotsUrl = origin + '/robots.txt';
+const out = values.out ?? 'data/' + values.source;
 
 function articleUrl(value) {
+  if (bibleRef) return bibleRefCommentaryUrl(value);
   try {
     const url = new URL(value);
     if (url.origin === origin && /^\/[^/]+\.html$/i.test(url.pathname)) {
@@ -31,13 +39,23 @@ function articleUrl(value) {
 function extract(html, source) {
   const $ = load(html);
   if (!/^en(?:-|$)/i.test($('html').attr('lang') ?? '')) return;
-  if (!/\/Article\/?$/i.test($('html').attr('itemtype') ?? '')) return;
+  let body, question;
 
-  const body = $('main [itemprop~="articleBody"]').first();
-  const label = body.find('.label').filter((_, el) => $(el).text().trim() === 'Answer');
-  if (!label.length) return;
-  const question = $('main h1').first().text().replace(/\s+/g, ' ').trim();
-  label.remove();
+  if (bibleRef) {
+    // The translation blocks and sidebar are siblings outside this commentary box.
+    body = $('.comment.leftcomment').first();
+    const heading = body.children('h1').first();
+    question = heading.text().replace(/\s+/g, ' ').trim();
+    if (!/^What does .+ mean\?$/i.test(question)) return;
+    heading.remove();
+  } else {
+    if (!/\/Article\/?$/i.test($('html').attr('itemtype') ?? '')) return;
+    body = $('main [itemprop~="articleBody"]').first();
+    const label = body.find('.label').filter((_, el) => $(el).text().trim() === 'Answer');
+    if (!label.length) return;
+    question = $('main h1').first().text().replace(/\s+/g, ' ').trim();
+    label.remove();
+  }
   body.find('script, style, noscript, audio, video, iframe, [hidden], .youtube-player').remove();
   body.find('br').replaceWith('\n');
   body.find('p, div, blockquote, h2, h3, h4, ul, ol').after('\n\n');
@@ -59,7 +77,7 @@ function filename(url) {
 
 async function main() {
   if (values.help) {
-    console.log('Usage: node scrape.mjs [--out DIRECTORY] [--limit COUNT] [--delay SECONDS] [--url URL ...]');
+    console.log('Usage: node scrape.mjs [--source gotquestions|bibleref] [--out DIRECTORY] [--limit COUNT] [--delay SECONDS] [--url URL ...]');
     return;
   }
   const limit = values.limit === undefined ? Infinity : Number(values.limit);
@@ -72,7 +90,7 @@ async function main() {
   }
   const selected = values.url?.map(url => {
     const normalized = articleUrl(url);
-    if (!normalized) throw new Error('Expected a root-level GotQuestions.org HTML URL: ' + url);
+    if (!normalized) throw new Error('Unexpected commentary or article URL for ' + values.source + ': ' + url);
     return normalized;
   });
 
@@ -140,16 +158,21 @@ async function main() {
     candidates = $('urlset > url > loc').map((_, el) => {
       const url = articleUrl($(el).text().trim());
       // Topic and theme indexes have separate sitemap entries from their articles.
-      if (url && !/^\/(?:questions_|content_|content\.html$)/i.test(new URL(url).pathname)) return url;
+      if (url && (bibleRef || !/^\/(?:questions_|content_|content\.html$)/i.test(new URL(url).pathname))) return url;
     }).get();
     if (!candidates.length) throw new Error('The English sitemap contained no matching URLs.');
+    if (bibleRef) {
+      // Collect broad overviews first, then the much larger set of verse pages.
+      const isChapter = url => Number(/-chapter-\d+\.html$/i.test(url));
+      candidates.sort((a, b) => isChapter(b) - isChapter(a));
+    }
   }
 
-  await mkdir(values.out, { recursive: true });
-  const existing = new Set(await readdir(values.out));
+  await mkdir(out, { recursive: true });
+  const existing = new Set(await readdir(out));
   const pending = [...new Set(candidates)].filter(url => !existing.has(filename(url)));
   console.log('Checking up to ' + pending.length + ' URLs with at least ' + interval / 1000 +
-    ' seconds between requests. Output: ' + values.out);
+    ' seconds between requests. Output: ' + out);
   let written = 0;
   let skipped = new Set(candidates).size - pending.length;
   for (const [index, url] of pending.entries()) {
@@ -166,13 +189,13 @@ async function main() {
       skipped++;
       continue;
     }
-    const target = join(values.out, name);
+    const target = join(out, name);
     const temp = target + '.' + process.pid + '.tmp';
     await writeFile(temp, [
       '# ' + article.question,
       '',
       'Source: ' + article.url,
-      'Author: Got Questions Ministries',
+      'Author: ' + (bibleRef ? 'BibleRef.com' : 'Got Questions Ministries'),
       '',
       '## Answer',
       '',

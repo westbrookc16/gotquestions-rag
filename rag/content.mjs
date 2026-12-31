@@ -91,10 +91,27 @@ export function parseArticle(markdown, filename) {
     if (!transcript) throw new Error(`Missing transcript text in ${filename}.`);
     return { url: 'https://www.youtube.com/watch?v=' + id, question, answer: transcript };
   }
+  if (url?.origin === 'https://www.bibleref.com') {
+    const canonical = bibleRefCommentaryUrl(rawUrl.trim());
+    if (!canonical) {
+      throw new Error(`Invalid BibleRef chapter or verse URL in ${filename}.`);
+    }
+    if (author.trim() !== 'BibleRef.com') {
+      throw new Error(`BibleRef commentary author must be BibleRef.com in ${filename}.`);
+    }
+    return { url: canonical, question, answer };
+  }
   if (url?.origin !== 'https://www.gotquestions.org' || !/^\/[^/]+\.html$/i.test(url.pathname)) {
     throw new Error(`Invalid source URL in ${filename}.`);
   }
   return { url: url.origin + url.pathname, question, answer };
+}
+
+export function bibleRefCommentaryUrl(value) {
+  const url = URL.parse(value ?? '');
+  if (url?.origin !== 'https://www.bibleref.com' || url.username || url.password) return;
+  const path = /^\/[a-z0-9-]+\/(\d+)\/[a-z0-9-]+?(?:-chapter-(\d+)|-(\d+)-(\d+))\.html$/i.exec(url.pathname);
+  if (path && path[1] === (path[2] ?? path[3])) return url.origin + url.pathname;
 }
 
 function isTranscriptTimestamp(line) {

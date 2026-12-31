@@ -79,11 +79,12 @@ function render(el, result) {
   for (const s of result.sources) {
     const d = refs[s.id] = add(el, 'details');
     const video = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(s.url);
-    const source = s.source || (video ? 'Trinity Gospel Church' : 'GotQuestions');
+    const commentary = /^https:\/\/www\.bibleref\.com\/[a-z0-9-]+\/\d+\/[a-z0-9-]+\.html$/i.test(s.url);
+    const source = s.source || (video ? 'Trinity Gospel Church' : commentary ? 'BibleRef.com' : 'GotQuestions');
     add(d, 'summary', '[' + s.id + '] ' + s.question + ' · ' + source + ' · Passage ' + s.passage);
     add(d, 'p', s.text);
-    if (video || /^https:\/\/(www\.)?gotquestions\.org\//i.test(s.url)) {
-      const label = video ? 'Watch on YouTube ↗' : 'Read full article ↗';
+    if (video || commentary || /^https:\/\/(www\.)?gotquestions\.org\//i.test(s.url)) {
+      const label = video ? 'Watch on YouTube ↗' : commentary ? 'Read commentary on BibleRef.com ↗' : 'Read full article ↗';
       Object.assign(add(d, 'a', label), { href:s.url, target:'_blank', rel:'noopener noreferrer' });
     }
   }

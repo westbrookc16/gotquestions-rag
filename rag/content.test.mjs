@@ -2,6 +2,16 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { parseArticle, scriptureQuery } from './content.mjs';
 
+test('BibleRef commentary keeps its canonical deep link and original text', () => {
+  const url = 'https://www.bibleref.com/Romans/8/Romans-chapter-8.html';
+  const markdown = `# Romans chapter 8\n\nSource: ${url}?example=1\nAuthor: BibleRef.com\n\n## Answer\n\nSample commentary.`;
+  assert.deepEqual(parseArticle(markdown, 'romans-8.md'), {
+    url, question: 'Romans chapter 8', answer: 'Sample commentary.',
+  });
+  assert.throws(() => parseArticle(markdown.replace('Author: BibleRef.com', 'Author: Other'),
+    'romans-8.md'), /BibleRef commentary author/);
+});
+
 test('chapter searches match existing verse tokens and transcript wording', () => {
   assert.deepEqual(scriptureQuery('What does Romans 8 say?'), {
     references: 'biblerefromans8v:*',

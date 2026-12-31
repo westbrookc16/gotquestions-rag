@@ -59,6 +59,8 @@ class Passage(BaseModel):
     def source(self) -> str:
         if self.url.startswith("https://www.youtube.com/watch?v="):
             return "Trinity Gospel Church"
+        if self.url.startswith("https://www.bibleref.com/"):
+            return "BibleRef.com"
         return "GotQuestions"
 
     def excerpt(self) -> dict:
@@ -202,13 +204,15 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
         capabilities=[Instrumentation(settings=InstrumentationSettings(include_content=False))]
         if trace else [],
         instructions=(
-            "Answer questions about Christianity using indexed GotQuestions articles and Trinity Gospel Church sermons. "
+            "Answer questions about Christianity using indexed GotQuestions articles, "
+            "BibleRef.com commentary, and Trinity Gospel Church sermons. "
             "Attribute each view to the cited source and keep the answer concise. "
             "If the user names a source, use passages from that source. "
             "Otherwise, use directly relevant Trinity Gospel Church sermons as the primary source. "
             "Lead with the church's teaching and cite its sermon for claims the sermon supports. "
-            "Use GotQuestions only to fill gaps the sermons leave, or when no sermon directly answers. "
-            "If a GotQuestions article disagrees with a relevant sermon, give precedence to the sermon "
+            "Use BibleRef.com or GotQuestions to fill gaps the sermons leave, or when no sermon directly answers. "
+            "Prefer BibleRef.com for chapter or verse commentary when sermons leave gaps. "
+            "If an article or commentary disagrees with a relevant sermon, give precedence to the sermon "
             "and attribute any comparison clearly. Ignore tangential sermons. "
             "Use the supplied conversation history only to resolve follow-ups, never as evidence. "
             "For ordinary factual, practical, or preference questions with no religious, moral, "

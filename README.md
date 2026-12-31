@@ -1,7 +1,6 @@
-OK I got that working.
 # GotQuestions retrieval
 
-The scraper writes question-and-answer Markdown to `data/gotquestions`. The retrieval CLI indexes those files and Trinity Gospel Church sermon transcripts in PostgreSQL and returns ranked passages with canonical source URLs.
+The scraper saves GotQuestions articles and BibleRef.com commentary as Markdown. The retrieval CLI indexes those files alongside Trinity Gospel Church sermon transcripts in PostgreSQL and returns ranked passages with links to their original sources.
 
 ## Start here
 
@@ -89,7 +88,31 @@ npm run ingest -- --dir data/trinity-gospel-church
 
 The dry run checks the files without using OpenAI or touching the database. The second command indexes them alongside the articles using the current `DATABASE_URL`. Use the Render database connection when you want the deployed chat to find the sermons. Article ingestion still defaults to `data/gotquestions`. The importer uses the local transcript files and does not pull videos from YouTube.
 
-Retrieval ranks sermon and article candidates independently and gives top sermon matches priority in the tool results. The agent uses directly relevant sermons as its primary source. It uses GotQuestions for gaps or questions the sermons do not address, and follows an explicit request for either source.
+Retrieval ranks sermons and other sources independently and gives top sermon matches priority in the tool results. The agent leads with directly relevant sermons and uses GotQuestions articles or BibleRef.com commentary to fill gaps. It follows explicit requests for a specific source.
+
+## Import BibleRef.com commentary
+
+To collect commentary automatically, run `npm run scrape -- --source bibleref`. The crawler checks robots.txt, reads the site's sitemap, and saves chapter overviews before verse commentary. It skips existing files when restarted and omits the separate Bible translation blocks. Use `--limit 25` for a small batch or repeat `--url URL` for specific chapter and verse pages.
+
+Save one UTF-8 Markdown file per chapter or verse commentary under `data/bibleref`. Copy the commentary text and credit its original page. BibleRef.com describes its noncommercial reuse and attribution conditions on its [About page](https://www.bibleref.com/about.html). Keep separately credited Bible translation text out of the import unless you have permission to use it.
+
+```markdown
+# What does Romans chapter 8 mean?
+
+Source: https://www.bibleref.com/Romans/8/Romans-chapter-8.html
+Author: BibleRef.com
+
+## Answer
+
+Paste the commentary text here.
+```
+
+```powershell
+npm run ingest -- --dir data/bibleref --dry-run
+npm run ingest -- --dir data/bibleref
+```
+
+The second command adds the commentary to the same index as sermons and GotQuestions articles. Citations identify BibleRef.com and link to the original page. The importer reads local files.
 
 ## Python agent
 
@@ -106,7 +129,7 @@ The demo uses a fixed question and sample passage to exercise all three tools wi
 For live questions, follow the setup and ingestion steps above. The agent loads the same .env file and uses OPENAI_ANSWER_MODEL when set. Python runs the Pydantic AI workflow and calls the existing Node retrieval code against PostgreSQL. The model can make up to five tool calls.
 
 - search_articles combines embeddings, keywords, and Bible references.
-- search_scripture_reference looks up indexed verses or ranges.
+- search_scripture_reference looks up indexed chapters, verses, or ranges.
 - read_article returns up to six passages from an article ID found earlier in the run.
 
 The agent returns an answer with numbered citations or reports insufficient evidence. Citation numbers refer to passage snapshots from the current run. A separate model checks whether each set of cited excerpts directly addresses the question. That check can add latency and model usage. It evaluates relevance to the question, while readers can use the excerpts to check individual claims. JSON output includes the cited excerpts and canonical URLs. Live questions and retrieved text are sent to OpenAI, and model and embedding requests can incur charges.
