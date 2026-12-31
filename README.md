@@ -160,7 +160,7 @@ The agent receives up to four previous exchanges with the new question. Question
 
 ## Render pilot
 
-[render.yaml](render.yaml) defines a paid Starter Docker web service and a paid Basic PostgreSQL 17 database in Oregon with 5 GB of storage. Check the plan and region before creating the Blueprint. The image installs Node and locked Python dependencies at build time. The Blueprint connects the app to Postgres over Render's private network. Local Markdown, database dumps, and `.env` stay outside the image.
+[render.yaml](render.yaml) defines a paid Starter Docker web service and a paid Basic PostgreSQL 18 database in Oregon with 5 GB of storage. Check the plan and region before creating the Blueprint. The image installs Node and locked Python dependencies at build time. The Blueprint connects the app to Postgres over Render's private network. Local Markdown, database dumps, and `.env` stay outside the image.
 
 1. Push this configuration to the GitHub branch you want Render to track. In the Render Dashboard, create a Blueprint from that branch and enter `OPENAI_API_KEY` when prompted. Add `LOGFIRE_TOKEN` in the service's Environment settings if you want traces.
 2. The Blueprint sets the existing [Cloudflare Turnstile](https://developers.cloudflare.com/turnstile/get-started/) public site key. Confirm that the widget allows the service's HTTPS hostname. Add `TURNSTILE_SECRET_KEY` in the Render service's Environment settings before deploying the integration. If the service isn't managed by the Blueprint, set `TURNSTILE_SITE_KEY` there as well. The chat and voice pages are public. On the first API request, the browser completes verification and receives a 30-minute session. The hosted APIs require both keys to be configured.

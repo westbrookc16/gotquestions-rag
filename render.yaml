@@ -21,6 +21,6 @@ databases:
   - name: gotquestions-index
     region: oregon
     plan: basic-256mb
-    postgresMajorVersion: "17"
+    postgresMajorVersion: "18"
     diskSizeGB: 5
     ipAllowList: []
