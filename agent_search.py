@@ -340,13 +340,15 @@ def send_event(event: dict) -> None:
     print(json.dumps(event, ensure_ascii=False), flush=True)
 
 
+async def generate_answer(agent, prompt: str, evidence: Evidence, limits: UsageLimits,
+                          *, stream: bool) -> Answer:
+    if stream:
+        return await stream_answer(agent, prompt, evidence, limits)
+    return (await agent.run(prompt, deps=evidence, usage_limits=limits)).output
+
+
 async def run_answer(agent, request: Question, evidence: Evidence, limits: UsageLimits,
                      *, fast: bool, stream: bool) -> tuple[Answer, str]:
-    async def run(prompt: str, usage_limits: UsageLimits) -> Answer:
-        if stream:
-            return await stream_answer(agent, prompt, evidence, usage_limits)
-        return (await agent.run(prompt, deps=evidence, usage_limits=usage_limits)).output
-
     if fast and not request.history and len(request.question.strip()) <= 2000:
         if stream:
             send_event({"status": "Searching articles and sermons…"})
@@ -360,7 +362,8 @@ async def run_answer(agent, request: Question, evidence: Evidence, limits: Usage
             prompt = json.dumps({**request.model_dump(), "passages": evidence.supplied_passages})
             evidence.tools_enabled = False
             try:
-                answer = await run(prompt, UsageLimits(request_limit=2))
+                answer = await generate_answer(agent, prompt, evidence, UsageLimits(request_limit=2),
+                                               stream=stream)
                 if answer.supported or answer.answer == OUT_OF_SCOPE:
                     return answer, "single_search"
             except (UnexpectedModelBehavior, UsageLimitExceeded):
@@ -372,7 +375,8 @@ async def run_answer(agent, request: Question, evidence: Evidence, limits: Usage
             send_event({"reset": True, "status": "Looking for more sources…"})
     else:
         path = "full"
-    return await run(request.model_dump_json(), limits), path
+    answer = await generate_answer(agent, request.model_dump_json(), evidence, limits, stream=stream)
+    return answer, path
 
 
 async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLimits) -> Answer:
