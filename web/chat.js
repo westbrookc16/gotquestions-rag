@@ -215,7 +215,7 @@ $('#clear').onclick = () => {
 };
 const mic = $('#mic'), statusLine = $('#voiceStatus');
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let listener, speech, speechButton, voiceTimer;
+let listener, speech, speechButton, voiceTimer, speechAudio;
 function voiceStatus(message = '', label = 'Ask by voice') {
   statusLine.textContent = message;
   mic.title = mic.ariaLabel = label;
@@ -236,8 +236,16 @@ function stopVoice(message = '') {
   }
   voiceStatus(message);
 }
+function prepareSpeechAudio() {
+  // Start Web Audio during a play or mic click so it can also boost automatic replies.
+  if (window.AudioContext) {
+    speechAudio ??= new AudioContext();
+    if (speechAudio.state === 'suspended') speechAudio.resume().catch(() => {});
+  }
+}
 async function speak(answer, button) {
   stopVoice();
+  prepareSpeechAudio();
   const controller = speech = new AbortController();
   speechButton = button;
   if (button) button.textContent = '■ Stop playback';
@@ -262,7 +270,14 @@ async function speak(answer, button) {
       signal.throwIfAborted();
       const url = URL.createObjectURL(blob);
       const player = new Audio(url);
+      let source, gain;
       try {
+        if (speechAudio?.state === 'running') {
+          source = speechAudio.createMediaElementSource(player);
+          gain = speechAudio.createGain();
+          gain.gain.value = 1.5;
+          source.connect(gain).connect(speechAudio.destination);
+        }
         voiceStatus('Playing answer aloud', 'Stop speaking');
         await new Promise((resolve, reject) => {
           player.onended = resolve;
@@ -271,6 +286,8 @@ async function speak(answer, button) {
           player.play().catch(reject);
         });
       } finally {
+        source?.disconnect();
+        gain?.disconnect();
         URL.revokeObjectURL(url);
       }
       text = text.slice(end).trim();
@@ -287,6 +304,7 @@ mic.onclick = () => {
   if (speech || listener) return stopVoice();
   if (!Recognition) return voiceStatus('Voice input unavailable. Try Chrome or Edge, or type your question.');
   if (input.value.trim()) return voiceStatus('Send or clear your draft before speaking.');
+  prepareSpeechAudio();
   let session;
   try { session = listener = new Recognition(); }
   catch { return voiceStatus('Speech recognition could not start. Try another browser.'); }
