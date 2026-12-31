@@ -57,6 +57,15 @@ function render(el, result) {
       };
     }
   }
+  let play;
+  if (result.done !== false && result.answer.trim()) {
+    play = add(el, 'button', '▶ Play answer', 'play-answer');
+    play.type = 'button';
+    play.onclick = () => {
+      if (speechButton === play) return stopVoice();
+      speak(result.answer, play);
+    };
+  }
   if (result.sources.length) add(el, 'h3', 'Sources');
   for (const s of result.sources) {
     const d = refs[s.id] = add(el, 'details');
@@ -66,6 +75,7 @@ function render(el, result) {
       Object.assign(add(d, 'a', 'Read full article ↗'), { href:s.url, target:'_blank', rel:'noopener noreferrer' });
     }
   }
+  return play;
 }
 function resize() {
   input.style.height = 'auto';
@@ -133,8 +143,10 @@ async function ask(question, voice = false) {
         const event = JSON.parse(line);
         const bottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 60;
         if (event.error) throw Error();
+        if (event.reset) reply.replaceChildren(progress);
+        let play;
         if (event.status) report(event.status);
-        else render(reply, event);
+        else play = render(reply, event);
         if (bottom) scroll.scrollTop = scroll.scrollHeight;
         if (event.done) {
           if (!controller.signal.aborted) $('#answerStatus').textContent = 'Answer complete.';
@@ -142,7 +154,7 @@ async function ask(question, voice = false) {
           chats = [current, ...chats.filter(chat => chat !== current)];
           menu();
           save();
-          if (voice) speak(event.answer);
+          if (voice) speak(event.answer, play);
           return;
         }
       }
@@ -192,7 +204,7 @@ $('#clear').onclick = () => {
 };
 const mic = $('#mic'), statusLine = $('#voiceStatus');
 const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
-let listener, speech, voiceTimer;
+let listener, speech, speechButton, voiceTimer;
 function voiceStatus(message = '', label = 'Ask by voice') {
   statusLine.textContent = message;
   mic.title = mic.ariaLabel = label;
@@ -207,10 +219,17 @@ function stopVoice(message = '') {
     speech.abort();
     speech = null;
   }
+  if (speechButton) {
+    speechButton.textContent = '▶ Play answer';
+    speechButton = null;
+  }
   voiceStatus(message);
 }
-async function speak(answer) {
+async function speak(answer, button) {
+  stopVoice();
   const controller = speech = new AbortController();
+  speechButton = button;
+  if (button) button.textContent = '■ Stop playback';
   const { signal } = controller;
   let text = answer.replace(/\[\d+\]/g, '').trim();
   try {
@@ -222,7 +241,7 @@ async function speak(answer) {
         if (sentence > 1500) end = sentence + 1;
         else if (space > 0) end = space;
       }
-      voiceStatus('Preparing OpenAI voice… Tap the mic to cancel.', 'Cancel playback');
+      voiceStatus('Preparing OpenAI voice…', 'Cancel playback');
       const response = await fetch('/speech', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: text.slice(0, end) }), signal,
@@ -233,7 +252,7 @@ async function speak(answer) {
       const url = URL.createObjectURL(blob);
       const player = new Audio(url);
       try {
-        voiceStatus('Speaking · Tap the mic to stop', 'Stop speaking');
+        voiceStatus('Playing answer aloud', 'Stop speaking');
         await new Promise((resolve, reject) => {
           player.onended = resolve;
           player.onerror = reject;

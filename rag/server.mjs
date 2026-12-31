@@ -1,26 +1,36 @@
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
+import { createInterface } from 'node:readline';
 
 const port = Number(process.env.PORT || 3000);
 const files = new Map([['/', 'index.html'], ['/chat.js', 'chat.js'], ['/style.css', 'style.css']]);
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
 const host = '127.0.0.1';
 
-function askAgent(question, history, signal) {
-  const args = ['run', 'agent_search.py', '--stdin'];
+function askAgent(question, history, signal, send) {
+  const args = ['run', 'agent_search.py', '--stdin', '--stream'];
   if (process.env.GOTQUESTIONS_DEMO === '1') args.push('--demo');
   return new Promise((resolve, reject) => {
+    let final;
     const child = execFile('uv', args, {
       cwd: new URL('../', import.meta.url),
       env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
       signal, timeout: 180_000,
-    }, (error, stdout, stderr) => {
+    }, (error, _stdout, stderr) => {
       if (error) return reject(new Error(stderr.trim() || error.message));
+      if (!final) return reject(new Error('Agent stream ended without a final answer.'));
+      resolve(final);
+    });
+    const lines = createInterface({ input: child.stdout, crlfDelay: Infinity });
+    lines.on('line', line => {
       try {
-        resolve(JSON.parse(stdout));
+        const event = JSON.parse(line);
+        if (event.done) final = event;
+        else if (!signal.aborted) send(event);
       } catch (error) {
         reject(error);
+        child.kill();
       }
     });
     child.stdin.on('error', reject);
@@ -76,13 +86,13 @@ createServer(async (req, res) => {
     if (typeof question !== 'string' || !question.trim() || question.length > 1500 ||
         !Array.isArray(history) || history.length > 4 ||
         history.some(t => typeof t?.question !== 'string' || typeof t.answer !== 'string')) return fail(400);
-    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
     const send = event => res.write(JSON.stringify(event) + '\n');
     const signal = controller.signal;
     send({ status: 'Searching GotQuestions…' });
-    const result = await askAgent(question, history, signal);
+    const result = await askAgent(question, history, signal, send);
     signal.throwIfAborted();
-    send({ ...result, done: true });
+    send(result);
     res.end();
   } catch (error) {
     if (res.destroyed) return;

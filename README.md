@@ -87,7 +87,9 @@ For voice chat, tap the microphone, allow access and speak in English. A pause s
 
 Spoken and typed questions use the same /ask endpoint and Python agent. The browser sends the transcript as text. For voice questions only, the server sends the completed answer without citation numbers to OpenAI for MP3 playback using gpt-4o-mini-tts. Speech generation incurs additional charges. Set OPENAI_TTS_VOICE in .env to change the default coral voice, then restart the server. Source citations stay on screen.
 
-Press Enter to send and Shift+Enter for a line break. Chat shows a search status and then displays the complete answer after citation validation. Select a citation to see the indexed passage and article link. New chat resets context. Completed chats and cited excerpts are saved in local storage for this browser and origin. Use Clear history to delete them.
+Press Enter to send and Shift+Enter for a line break. Chat shows which retrieval tool is running and streams completed paragraphs after checking their citations. Select a citation to see the indexed passage and article link. New chat resets context. Completed chats and cited excerpts are saved in local storage for this browser and origin. Use Clear history to delete them.
+
+Select **Play answer** under any completed or saved answer to read it aloud using the same OpenAI voice. Select **Stop playback** to stop it.
 
 The agent receives up to four previous exchanges with the new question. Questions, history, and retrieved excerpts are shared with the OpenAI model. API keys and database credentials stay on the server.
 
