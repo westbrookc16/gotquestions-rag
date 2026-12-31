@@ -63,16 +63,9 @@ export async function lookup(name, query, limit, articleUrl) {
       CROSS JOIN (SELECT to_tsquery('simple', $1) AS refs,
                          websearch_to_tsquery('english', $3) AS chapter) q
       WHERE p.bible_refs @@ q.refs OR p.keywords @@ q.chapter
-    ), source_ranked AS (
-      SELECT *, url LIKE 'https://www.youtube.com/watch?v=%' AS is_sermon,
-             row_number() OVER (
-               PARTITION BY url LIKE 'https://www.youtube.com/watch?v=%'
-               ORDER BY score DESC, url, passage
-             ) AS source_rank
-      FROM matches
     )
-    SELECT url, question, passage, text, score FROM source_ranked
-    ORDER BY (is_sermon AND source_rank <= LEAST(2, GREATEST(1, $2 / 2))) DESC, score DESC, url, passage
+    SELECT url, question, passage, text, score FROM matches
+    ORDER BY score DESC, url, passage
     LIMIT $2`;
     params = [references, limit, chapterKeywords];
   } else throw new Error('Unknown retrieval tool.');

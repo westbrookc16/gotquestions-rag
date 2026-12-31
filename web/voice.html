@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GotQuestions Live Voice</title>
+  <link rel="stylesheet" href="/style.css">
+  <script src="/voice.js" type="module"></script>
+</head>
+<body>
+  <main>
+    <header><a href="/">Back to GotQuestions chat</a></header>
+    <div id="scroll">
+      <section>
+        <h1>GotQuestions Live Voice</h1>
+        <p>Ask a Bible question aloud. You can speak again to interrupt the AI voice.</p>
+        <button id="send" type="button">Start voice</button>
+        <button id="stop" type="button" hidden>End voice</button>
+        <div id="status">Microphone is off.</div>
+        <audio id="audio" autoplay></audio>
+      </section>
+      <article id="answer" class="reply"></article>
+    </div>
+  </main>
+</body>
+</html>

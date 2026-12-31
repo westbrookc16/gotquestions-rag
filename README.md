@@ -88,7 +88,7 @@ npm run ingest -- --dir data/trinity-gospel-church
 
 The dry run checks the files without using OpenAI or touching the database. The second command indexes them alongside the articles using the current `DATABASE_URL`. Use the Render database connection when you want the deployed chat to find the sermons. Article ingestion still defaults to `data/gotquestions`. The importer uses the local transcript files and does not pull videos from YouTube.
 
-Retrieval ranks sermons and other sources independently and gives top sermon matches priority in the tool results. The agent leads with directly relevant sermons and uses GotQuestions articles or BibleRef.com commentary to fill gaps. It follows explicit requests for a specific source.
+Retrieval ranks sermons, GotQuestions articles, and BibleRef.com commentary together by relevance. The agent leads with the sources that answer the question most directly, prefers sermons when sources are equally direct, and follows explicit requests for a specific source.
 
 ## Import BibleRef.com commentary
 
@@ -144,9 +144,9 @@ Set `LOGFIRE_TOOL_IO=1` alongside the token to capture retrieval arguments and r
 
 With Python 3.11+ and uv on PATH, run `npm start` and open http://127.0.0.1:3000. The first question may take longer while uv installs dependencies. Set PORT to change the port. This single-user server listens only on loopback. Stop it with Ctrl+C. Set `GOTQUESTIONS_DEMO=1` before starting the server to try the web chat with the fixed offline fixture.
 
-For voice chat, tap the microphone, allow access and speak in English. A pause sends the transcript automatically. Tap again while listening to cancel or while speaking to stop playback. Tap once per follow-up. Browser speech support varies, and the browser may use online services for recognition.
+For local voice chat, open **Voice Assistant** from the chat page, select **Start voice**, and allow microphone access. Ask questions aloud and select **End voice** when finished.
 
-Spoken and typed questions use the same `/ask` endpoint and Python agent. The browser automatically plays completed answers to voice questions. Automatic playback and **Play answer** send the answer text to `/speech` without citation numbers. The server generates an MP3 using `gpt-4o-mini-tts`. Speech generation incurs additional charges. Set `OPENAI_TTS_VOICE` in `.env` to change the default coral voice, then restart the server.
+Spoken and typed questions use the same `/ask` endpoint and Python agent. The Voice Assistant reads the final answer through OpenAI Realtime. The chat page’s **Play answer** button sends the answer text to `/speech` without citation numbers. The server generates an MP3 using `gpt-4o-mini-tts`. Speech generation incurs additional charges. Set `OPENAI_TTS_VOICE` in `.env` to change the default coral playback voice, then restart the server.
 
 Press Enter to send and Shift+Enter for a line break. Chat shows which retrieval tool is running and streams completed paragraphs after checking their citations. Select a citation to see the indexed passage and article link. New chat resets context. Completed chats and cited excerpts are saved in local storage for this browser and origin. Use Clear history to delete them.
 

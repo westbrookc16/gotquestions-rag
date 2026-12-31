@@ -40,6 +40,8 @@ MODEL_TIMEOUT = 10
 MAX_PARAGRAPHS = 3
 MAX_RETRIEVAL_CALLS = 5
 PARAGRAPH_BREAK = re.compile(r"\r?\n[ \t]*\r?\n(?:[ \t]*\r?\n)*")
+CHURCH_SOURCE = "Trinity Gospel Church"
+CHURCH_MENTION = re.compile(r"\bTrinity\s+Gospel\s+(?:Church|sermons?)\b", re.IGNORECASE)
 OUT_OF_SCOPE = "That question is outside this library’s Bible and Christianity focus."
 INSUFFICIENT = "I couldn't find enough relevant information in the indexed sources to answer that."
 TOOL_STATUS = {
@@ -58,7 +60,7 @@ class Passage(BaseModel):
     @property
     def source(self) -> str:
         if self.url.startswith("https://www.youtube.com/watch?v="):
-            return "Trinity Gospel Church"
+            return CHURCH_SOURCE
         if self.url.startswith("https://www.bibleref.com/"):
             return "BibleRef.com"
         return "GotQuestions"
@@ -99,8 +101,19 @@ class Evidence:
     relevance_cache: dict[tuple[int, ...], bool] = field(default_factory=dict)
     retrieval_calls: int = 0
 
-    async def relevant(self, prompt: str, paragraph: str) -> bool:
-        ids = tuple(sorted(citation_ids(paragraph)))
+    async def paragraphs_relevant(self, prompt: str, paragraphs: list[str]) -> bool:
+        citation_sets = dict.fromkeys(tuple(sorted(citation_ids(paragraph))) for paragraph in paragraphs)
+        # Each check depends only on the question and its own set of citations.
+        results = await asyncio.gather(*(self.relevant(prompt, ids) for ids in citation_sets),
+                                       return_exceptions=True)
+        for result in results:
+            if isinstance(result, BaseException):
+                raise result
+            if not result:
+                return False
+        return True
+
+    async def relevant(self, prompt: str, ids: tuple[int, ...]) -> bool:
         if not ids or any(citation not in self.passages for citation in ids):
             return False
         if self.relevance_agent is None:
@@ -208,20 +221,19 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
             "BibleRef.com commentary, and Trinity Gospel Church sermons. "
             "Attribute each view to the cited source and keep the answer concise. "
             "If the user names a source, use passages from that source. "
-            "Otherwise, use directly relevant Trinity Gospel Church sermons as the primary source. "
-            "Lead with the church's teaching and cite its sermon for claims the sermon supports. "
-            "Use BibleRef.com or GotQuestions to fill gaps the sermons leave, or when no sermon directly answers. "
-            "Prefer BibleRef.com for chapter or verse commentary when sermons leave gaps. "
-            "If an article or commentary disagrees with a relevant sermon, give precedence to the sermon "
-            "and attribute any comparison clearly. Ignore tangential sermons. "
+            "Otherwise, lead with the sources that answer the specific question most directly. "
+            "When sources are equally direct, prefer Trinity Gospel Church sermons. "
+            "Mention Trinity Gospel Church or its sermons only in paragraphs that cite one of its sermons. "
+            "For chapter or verse commentary, consider BibleRef.com alongside sermons and articles. "
+            "If directly relevant sources disagree, attribute each view clearly. Ignore tangential sources. "
             "Use the supplied conversation history only to resolve follow-ups, never as evidence. "
             "For ordinary factual, practical, or preference questions with no religious, moral, "
             "or spiritual angle, do not search. Set supported to false and respond exactly: "
             f"{OUT_OF_SCOPE} "
             "'Is tennis a good sport?' is outside scope. 'Can Christians play competitive sports?' is in scope. "
             "For in-scope questions, retrieve evidence before answering. Try another search if the first is weak. "
-            "For a Bible chapter overview, start with a chapter lookup, then use distinct sermons "
-            "to cover the portions they explain. Describe gaps if the passages cover only part of the chapter. "
+            "For a Bible chapter overview, start with a chapter lookup, then use sources "
+            "that directly explain each portion. Describe gaps if the passages cover only part of the chapter. "
             f"You have up to {MAX_RETRIEVAL_CALLS} retrieval calls. Use them only while they add useful evidence. "
             "When retrieval tools are unavailable, submit the best answer supported by the evidence "
             "already returned, or report insufficient evidence. "
@@ -270,9 +282,8 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
         if issue := citation_issue(paragraphs, ctx.deps):
             print(f"Answer validation: {issue}", file=sys.stderr, flush=True)
             raise ModelRetry(issue)
-        for paragraph in paragraphs:
-            if not await ctx.deps.relevant(ctx.prompt, paragraph):
-                return Answer(supported=False, answer=INSUFFICIENT)
+        if not await ctx.deps.paragraphs_relevant(ctx.prompt, paragraphs):
+            return Answer(supported=False, answer=INSUFFICIENT)
         return Answer(supported=True, answer="\n\n".join(paragraphs))
 
     return agent
@@ -291,6 +302,11 @@ def citation_issue(paragraphs: list[str], evidence: Evidence) -> str | None:
             return f"Paragraph {index} needs an individual bracketed citation, such as [1]."
         if any(citation not in evidence.passages for citation in citations):
             return f"Paragraph {index} cites a passage ID that retrieval did not return."
+        if CHURCH_MENTION.search(paragraph) and not any(
+            evidence.passages[citation].source == CHURCH_SOURCE for citation in citations
+        ):
+            return (f"Paragraph {index} mentions Trinity Gospel Church without citing one of its sermons. "
+                    "Cite a sermon that directly supports the attribution or remove the mention.")
     return None
 
 
@@ -359,11 +375,7 @@ async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLim
             # Send a preview only when it has changed and all citations resolve.
             if complete == published or citation_issue(paragraphs, evidence):
                 continue
-            # The for/else block publishes only if no paragraph fails relevance.
-            for paragraph in paragraphs:
-                if not await evidence.relevant(prompt, paragraph):
-                    break
-            else:
+            if await evidence.paragraphs_relevant(prompt, paragraphs):
                 published = complete
                 send_event({**answer_payload(Answer(supported=True, answer=complete), evidence),
                             "done": False})

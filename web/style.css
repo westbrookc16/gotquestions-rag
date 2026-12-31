@@ -67,9 +67,7 @@ section p{display:none}
 #dock{padding:4px 0}
 form{padding:6px;margin-bottom:2px}
 }
-#mic{display:grid;place-items:center;width:42px;height:42px;border-radius:50%;background:#edf2eb;color:var(--green)}
-#mic.active{background:#953f32;color:white}
-#mic:disabled{opacity:.45;cursor:wait}
+.voice-link{display:block;width:fit-content;margin:8px auto 0;color:var(--green);font-weight:600}
 #voiceStatus{font-size:14px;color:var(--green);text-align:center}
 #voiceStatus:not(:empty){padding:6px}
 #answerStatus{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
