@@ -8,19 +8,20 @@ export class BrowserVerificationError extends Error {}
 function loadTurnstile() {
   loadingTurnstile ??= new Promise((resolve, reject) => {
     const script = document.createElement('script');
-    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
-    const fail = () => {
+    script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit&onload=onGotQuestionsTurnstileLoad';
+    const cleanup = () => {
       clearTimeout(timeout);
+      delete window.onGotQuestionsTurnstileLoad;
+    };
+    const fail = () => {
+      cleanup();
       script.remove();
       reject(new BrowserVerificationError('Could not load browser verification. Please try again.'));
     };
     const timeout = setTimeout(fail, 15_000);
-    script.onload = () => {
-      if (!window.turnstile) return fail();
-      window.turnstile.ready(() => {
-        clearTimeout(timeout);
-        resolve(window.turnstile);
-      });
+    window.onGotQuestionsTurnstileLoad = () => {
+      cleanup();
+      resolve(window.turnstile);
     };
     script.onerror = fail;
     document.head.append(script);
