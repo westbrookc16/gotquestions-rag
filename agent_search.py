@@ -95,6 +95,7 @@ class Evidence:
     passage_ids: dict[tuple[str, int], int] = field(default_factory=dict)
     relevance_agent: Agent[None, Relevance] | None = None
     relevance_cache: dict[tuple[int, ...], bool] = field(default_factory=dict)
+    retrieval_calls: int = 0
 
     async def relevant(self, prompt: str, paragraph: str) -> bool:
         ids = tuple(sorted(citation_ids(paragraph)))
@@ -114,10 +115,14 @@ class Evidence:
             self.relevance_cache[ids] = result.output.directly_supported
         return self.relevance_cache[ids]
 
-    def lookup(self, name: str, query: str, url: str | None = None) -> list[dict]:
+    def lookup(self, name: str, query: str, url: str | None = None) -> list[dict] | str:
+        # Reject excess calls even if the model requests a batch in one response.
+        if self.retrieval_calls >= MAX_RETRIEVAL_CALLS:
+            return "Search budget used. Submit an answer from the passages already returned."
         query = query.strip()
         if not query or len(query) > 2000:
             raise ModelRetry("Provide a query of 1 to 2,000 characters.")
+        self.retrieval_calls += 1
         trace = logfire.span("retrieval {tool}", tool=name, query=query) if self.log_tool_io else nullcontext()
         with trace as span:
             results = self.retrieve(name, query, url)
@@ -227,23 +232,23 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
     )
 
     async def within_retrieval_budget(ctx: RunContext[Evidence], tool: ToolDefinition) -> ToolDefinition | None:
-        if ctx.usage.tool_calls >= MAX_RETRIEVAL_CALLS:
+        if ctx.deps.retrieval_calls >= MAX_RETRIEVAL_CALLS:
             return None
         return tool
 
     # These tools share one citation registry. Register passages in tool-call order.
     @agent.tool(sequential=True, prepare=within_retrieval_budget)
-    def search_articles(ctx: RunContext[Evidence], query: str) -> list[dict]:
+    def search_articles(ctx: RunContext[Evidence], query: str) -> list[dict] | str:
         """Find article and sermon passages by meaning, keyword, and scripture references."""
         return ctx.deps.lookup("search_articles", query)
 
     @agent.tool(sequential=True, prepare=within_retrieval_budget)
-    def search_scripture_reference(ctx: RunContext[Evidence], reference: str) -> list[dict]:
+    def search_scripture_reference(ctx: RunContext[Evidence], reference: str) -> list[dict] | str:
         """Find passages about a Bible chapter, verse, or range, such as Romans 8 or Romans 9:10-16."""
         return ctx.deps.lookup("search_scripture_reference", reference)
 
     @agent.tool(sequential=True, prepare=within_retrieval_budget)
-    def read_article(ctx: RunContext[Evidence], article_id: str) -> list[dict]:
+    def read_article(ctx: RunContext[Evidence], article_id: str) -> list[dict] | str:
         """Read the opening indexed passages of an article ID returned by search."""
         url = ctx.deps.articles.get(article_id)
         if url is None:
@@ -396,7 +401,7 @@ def main() -> int:
                 ),
             )
         prompt = request.model_dump_json()
-        limits = UsageLimits(request_limit=9, tool_calls_limit=MAX_RETRIEVAL_CALLS)
+        limits = UsageLimits(request_limit=9)
         if args.stream:
             output = asyncio.run(stream_answer(agent, prompt, evidence, limits))
         else:
