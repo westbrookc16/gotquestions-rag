@@ -42,16 +42,15 @@ export async function retrieve(question, options = {}) {
   }
 }
 
-export async function lookup(name, query, limit, articles, signal) {
-  if (name === 'search_articles') return retrieve(query, { limit, signal });
+export async function lookup(name, query, limit, articleUrl) {
+  if (name === 'search_articles') return retrieve(query, { limit });
   let sql, params;
   if (name === 'read_article') {
-    const url = articles.get(query);
-    if (!url) return [];
+    if (!articleUrl) return [];
     sql = `SELECT a.url, a.question, p.position + 1 AS passage, p.body AS text
            FROM gotquestions_rag.passages p JOIN gotquestions_rag.articles a ON a.url=p.article_url
-           WHERE a.url=$1 ORDER BY p.position`;
-    params = [url];
+           WHERE a.url=$1 ORDER BY p.position LIMIT $2`;
+    params = [articleUrl, limit];
   } else if (name === 'search_scripture_reference') {
     const refs = bibleReferences(query).split(' ').filter(Boolean);
     if (!refs.length) return [];

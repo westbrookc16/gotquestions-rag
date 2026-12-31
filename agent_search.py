@@ -3,6 +3,8 @@
 # dependencies = ["pydantic-ai-slim[openai]>=1.107,<2", "python-dotenv>=1,<2", "logfire>=4,<5"]
 # ///
 
+"""Run the answer agent and emit NDJSON when invoked by the web server."""
+
 import argparse
 import asyncio
 import json
@@ -71,6 +73,8 @@ class Question(BaseModel):
 
 @dataclass
 class Evidence:
+    """Passage snapshots and citation IDs for one question."""
+
     demo: bool = False
     log_tool_io: bool = False
     passages: dict[int, Passage] = field(default_factory=dict)
@@ -133,7 +137,8 @@ class Evidence:
                 self.articles[article_id] = passage.url
             key = (passage.url, passage.passage)
             citation = self.passage_ids.setdefault(key, len(self.passages) + 1)
-            self.passages[citation] = passage
+            # Keep the text behind a citation stable even if the index is refreshed mid-answer.
+            passage = self.passages.setdefault(citation, passage)
             results.append({"citation": citation, "article_id": article_id,
                             **passage.model_dump()})
         return results
@@ -193,17 +198,18 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
         ),
     )
 
-    @agent.tool
+    # These tools share one citation registry. Register passages in tool-call order.
+    @agent.tool(sequential=True)
     def search_articles(ctx: RunContext[Evidence], query: str) -> list[dict]:
         """Find passages by meaning, keyword, and scripture references."""
         return ctx.deps.lookup("search_articles", query)
 
-    @agent.tool
+    @agent.tool(sequential=True)
     def search_scripture_reference(ctx: RunContext[Evidence], reference: str) -> list[dict]:
         """Find passages mentioning a Bible verse or range, such as Romans 9:10-16."""
         return ctx.deps.lookup("search_scripture_reference", reference)
 
-    @agent.tool
+    @agent.tool(sequential=True)
     def read_article(ctx: RunContext[Evidence], article_id: str) -> list[dict]:
         """Read the opening indexed passages of an article ID returned by search."""
         url = ctx.deps.articles.get(article_id)
@@ -219,7 +225,7 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
         if not output.answer.strip():
             raise ModelRetry("Provide answer text.")
         paragraphs = output.answer.strip().split("\n\n")
-        if len(paragraphs) > 3 or any(not cited_paragraph(p, ctx.deps) for p in paragraphs):
+        if not valid_citations(paragraphs, ctx.deps):
             raise ModelRetry("In every paragraph, cite passage numbers returned by retrieval.")
         for paragraph in paragraphs:
             if not await ctx.deps.relevant(ctx.prompt, paragraph):
@@ -233,9 +239,14 @@ def citation_ids(answer: str) -> list[int]:
     return list(dict.fromkeys(int(value) for value in re.findall(r"\[([0-9]{1,9})\]", answer)))
 
 
-def cited_paragraph(paragraph: str, evidence: Evidence) -> bool:
-    citations = citation_ids(paragraph)
-    return bool(citations) and all(citation in evidence.passages for citation in citations)
+def valid_citations(paragraphs: list[str], evidence: Evidence) -> bool:
+    if not 1 <= len(paragraphs) <= 3:
+        return False
+    for paragraph in paragraphs:
+        citations = citation_ids(paragraph)
+        if not citations or any(citation not in evidence.passages for citation in citations):
+            return False
+    return True
 
 
 def answer_payload(output: Answer, evidence: Evidence) -> dict:
@@ -249,6 +260,7 @@ def send_event(event: dict) -> None:
 
 
 async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLimits) -> Answer:
+    """Preview complete, cited paragraphs while the model writes the structured answer."""
     output_index = None
     args = ""
     published = ""
@@ -289,19 +301,16 @@ async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLim
                 continue
             # The trailing paragraph can still change, including its citations.
             paragraphs = answer.split("\n\n")[:-1]
-            if not paragraphs or len(paragraphs) > 3 or any(
-                not cited_paragraph(p, evidence) for p in paragraphs
-            ):
+            complete = "\n\n".join(paragraphs)
+            if complete == published or not valid_citations(paragraphs, evidence):
                 continue
             for paragraph in paragraphs:
                 if not await evidence.relevant(prompt, paragraph):
                     break
             else:
-                complete = "\n\n".join(paragraphs)
-                if complete != published:
-                    published = complete
-                    send_event({**answer_payload(Answer(supported=True, answer=complete), evidence),
-                                "done": False})
+                published = complete
+                send_event({**answer_payload(Answer(supported=True, answer=complete), evidence),
+                            "done": False})
     raise RuntimeError("The agent stream ended without a final answer.")
 
 

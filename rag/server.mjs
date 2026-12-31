@@ -17,7 +17,46 @@ if ((process.env.RENDER === 'true' && !publicOrigin) ||
 }
 const digest = value => createHash('sha256').update(value).digest();
 const expected = publicOrigin ? digest('pilot:' + password) : null;
+const hour = 60 * 60 * 1000;
+const maxConcurrent = 2;
+const limits = new Map([
+  ['/ask', { hourly: positiveLimit('PILOT_ASK_PER_HOUR', 30), active: 0, starts: [] }],
+  ['/speech', { hourly: positiveLimit('PILOT_SPEECH_PER_HOUR', 60), active: 0, starts: [] }],
+]);
 
+function positiveLimit(name, fallback) {
+  const value = Number(process.env[name] ?? fallback);
+  if (!Number.isSafeInteger(value) || value < 1) {
+    throw new Error(name + ' must be a positive integer.');
+  }
+  return value;
+}
+
+// The pilot has a shared login, so each route has one rolling budget per process.
+function reserveRequest(route, res) {
+  const limit = limits.get(route);
+  const now = performance.now();
+  limit.starts = limit.starts.filter(start => now - start < hour);
+  let retryAfter, message;
+  if (limit.starts.length >= limit.hourly) {
+    retryAfter = Math.ceil((hour - (now - limit.starts[0])) / 1000);
+    message = 'The shared hourly limit was reached. Try again in about ' +
+      Math.ceil(retryAfter / 60) + ' minute(s).';
+  } else if (limit.active >= maxConcurrent) {
+    retryAfter = 5;
+    message = 'The pilot is busy. Wait a few seconds and try again.';
+  } else {
+    limit.active++;
+    limit.starts.push(now);
+    return () => { limit.active--; };
+  }
+  res.writeHead(429, { 'Retry-After': retryAfter, 'Content-Type': 'application/json; charset=utf-8' });
+  res.end(JSON.stringify({ error: message }));
+  return null;
+}
+
+// Python reads one JSON request from stdin and writes one event per stdout line.
+// A final event is forwarded only after the subprocess exits successfully.
 function askAgent(question, history, signal, send) {
   const args = ['run', 'agent_search.py', '--stdin', '--stream'];
   if (process.env.GOTQUESTIONS_DEMO === '1') args.push('--demo');
@@ -60,6 +99,7 @@ function askAgent(question, history, signal, send) {
 createServer(async (req, res) => {
   const fail = code => res.writeHead(code).end();
   const controller = new AbortController();
+  let release;
   res.on('close', () => controller.abort());
   res.setHeader('Content-Security-Policy', "default-src 'self'; media-src 'self' blob:; frame-ancestors 'none'; base-uri 'none'");
   res.setHeader('Cache-Control', 'no-store');
@@ -90,9 +130,21 @@ createServer(async (req, res) => {
       if (raw.length > 64000) return fail(413);
     }
     const { question, history = [], text } = JSON.parse(raw) ?? {};
-    if (req.url === '/speech') {
+    const speaking = req.url === '/speech';
+    if (speaking) {
       if (typeof text !== 'string' || !text.trim() || text.length > 3000) return fail(400);
       if (!process.env.OPENAI_API_KEY) return fail(503);
+    } else if (typeof question !== 'string' || !question.trim() || question.length > 1500 ||
+        !Array.isArray(history) || history.length > 4 ||
+        history.some(t => typeof t?.question !== 'string' || typeof t.answer !== 'string')) {
+      return fail(400);
+    }
+    controller.signal.throwIfAborted();
+    if (publicOrigin) {
+      release = reserveRequest(req.url, res);
+      if (!release) return;
+    }
+    if (speaking) {
       const audio = await fetch('https://api.openai.com/v1/audio/speech', {
         method: 'POST',
         headers: { Authorization: 'Bearer ' + process.env.OPENAI_API_KEY, 'Content-Type': 'application/json' },
@@ -112,9 +164,6 @@ createServer(async (req, res) => {
       res.setHeader('Content-Type', 'audio/mpeg');
       return res.end(mp3);
     }
-    if (typeof question !== 'string' || !question.trim() || question.length > 1500 ||
-        !Array.isArray(history) || history.length > 4 ||
-        history.some(t => typeof t?.question !== 'string' || typeof t.answer !== 'string')) return fail(400);
     res.writeHead(200, { 'Content-Type': 'application/x-ndjson; charset=utf-8' });
     const send = event => res.write(JSON.stringify(event) + '\n');
     const signal = controller.signal;
@@ -128,5 +177,7 @@ createServer(async (req, res) => {
     if (!res.headersSent) return fail(error instanceof SyntaxError ? 400 : 500);
     console.error(error.message);
     res.end(JSON.stringify({ error: 'Could not complete the answer. Check the server terminal and try again.' }) + '\n');
+  } finally {
+    release?.();
   }
 }).listen(port, host, () => console.log('Chat ready at ' + (publicOrigin?.origin ?? 'http://' + host + ':' + port)));

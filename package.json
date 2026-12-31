@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "ask": "node --env-file-if-exists=.env rag/cli.mjs ask",
     "scrape": "node scrape.mjs",
     "ingest": "node --env-file-if-exists=.env rag/cli.mjs ingest",
     "search": "node --env-file-if-exists=.env rag/cli.mjs search",

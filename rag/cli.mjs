@@ -4,13 +4,10 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { parseArgs } from 'node:util';
 import { connect, positiveInteger, retrieve } from './retrieval.mjs';
-import { research } from './agent.mjs';
-import { answerQuestion } from './answer.mjs';
 import { bibleReferences, chunkAnswer, parseArticle, tokenCount } from './content.mjs';
 import { dimensions, embed, model } from './embeddings.mjs';
 
 const usage = [
-  'npm run ask -- [--limit PASSAGES] [--json] "your question"',
   'npm run ingest -- [--dir DIRECTORY] [--limit ARTICLES] [--dry-run]',
   'npm run search -- [--limit RESULTS] [--json] "your question"',
 ].join('\n');
@@ -131,7 +128,7 @@ async function ingest(options) {
 
 async function main() {
   const [command, ...args] = process.argv.slice(2);
-  if (!['ingest', 'search', 'ask'].includes(command)) {
+  if (!['ingest', 'search'].includes(command)) {
     if (command && command !== '--help') throw new Error(`Unknown command ${command}.\n${usage}`);
     console.log(usage);
     return;
@@ -149,19 +146,6 @@ async function main() {
   else {
     const question = positionals.join(' ').trim();
     if (!question) throw new Error("Provide a question.");
-    if (command === 'ask') {
-      const rows = await research(question, { limit: values.limit, onStatus: message => {
-        if (!values.json) console.error(message);
-      } });
-      const result = await answerQuestion(question, rows);
-      if (values.json) return console.log(JSON.stringify(result, null, 2));
-      console.log(result.answer);
-      if (result.sources.length) console.log('\nSources');
-      for (const source of result.sources) {
-        console.log(`[${source.id}] ${source.question} (passage ${source.passage})\n${source.url}`);
-      }
-      return;
-    }
     const rows = await retrieve(question, values);
     if (values.json) console.log(JSON.stringify(rows, null, 2));
     else if (!rows.length) console.log('No indexed passages found.');

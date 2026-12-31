@@ -1,6 +1,35 @@
+OK I got that working.
 # GotQuestions retrieval
 
 The scraper writes question-and-answer Markdown to `data/gotquestions`. The retrieval CLI indexes those files in PostgreSQL and returns ranked passages with canonical source URLs.
+
+## Start here
+
+```text
+Build the index
+  scrape.mjs → Markdown → npm run ingest → PostgreSQL + pgvector
+                               └────────→ OpenAI embeddings
+
+Answer a question
+  Browser → Node /ask → Python Pydantic AI agent ↔ OpenAI answer model
+                           └→ Node retrieval bridge → PostgreSQL
+                                      └─────────────→ OpenAI query embedding (hybrid search)
+  Browser ← Node /ask ← Python status and cited answer events
+
+Read an answer aloud
+  Browser → Node /speech → OpenAI speech → Browser audio
+```
+
+Start with [web/chat.js](web/chat.js) for the UI, [rag/server.mjs](rag/server.mjs) for HTTP, and [agent_search.py](agent_search.py) for how the agent answers. Read the indexing code when you need to change what search can find.
+
+| What you want to understand | Where to look |
+| --- | --- |
+| How articles get into Postgres | [scrape.mjs](scrape.mjs) saves Markdown. [rag/cli.mjs](rag/cli.mjs) reads and indexes it. [rag/content.mjs](rag/content.mjs) splits answers into passages and extracts Bible references. |
+| How a search ranks passages | [rag/retrieval.mjs](rag/retrieval.mjs) runs the queries. [rag/embeddings.mjs](rag/embeddings.mjs) creates vectors. [rag/search.sql](rag/search.sql) merges semantic and keyword/reference rankings. [rag/schema.sql](rag/schema.sql) defines the tables and indexes. |
+| How OpenAI receives the evidence | Pydantic AI runs the tools defined in [agent_search.py](agent_search.py) and passes their results back to the model in its next request. [rag/python-retrieval.mjs](rag/python-retrieval.mjs) adapts those calls to the shared Node retrieval code. |
+| How the answer reaches the page | Python writes one JSON event per line. Node relays tool statuses, cited paragraph previews, and the final answer. The browser saves only the completed answer and its sources. |
+
+Run `uv run agent_search.py --demo "What is grace?"` to follow the three retrieval tools with one fixed example. The demo needs installed dependencies and works without PostgreSQL or OpenAI credentials.
 
 ## Setup
 
@@ -54,7 +83,7 @@ For live questions, follow the setup and ingestion steps above. The agent loads 
 - search_scripture_reference looks up indexed verses or ranges.
 - read_article returns up to six passages from an article ID found earlier in the run.
 
-The agent returns an answer with numbered citations or reports insufficient evidence. Python verifies that each numbered citation refers to a passage retrieved during the run. A separate model check verifies that the cited excerpts address the question before they appear in an answer. This can add latency and model usage. JSON output includes the cited excerpts and canonical URLs. Live questions and retrieved text are sent to OpenAI, and model and embedding requests can incur charges.
+The agent returns an answer with numbered citations or reports insufficient evidence. Citation numbers refer to passage snapshots from the current run. A separate model checks whether each set of cited excerpts directly addresses the question. That check can add latency and model usage. It evaluates relevance to the question, while readers can use the excerpts to check individual claims. JSON output includes the cited excerpts and canonical URLs. Live questions and retrieved text are sent to OpenAI, and model and embedding requests can incur charges.
 
 ### Logfire
 
@@ -62,38 +91,19 @@ Add `LOGFIRE_TOKEN` from your Logfire project's write token to the project's `.e
 
 Set `LOGFIRE_TOOL_IO=1` alongside the token to capture retrieval arguments and results. Look for `retrieval` spans nested under the tool calls. These spans can contain user-derived search queries and retrieved article excerpts.
 
-## Ask a question
-
-```powershell
-npm run ask -- "Can a Christian lose salvation?"
-npm --silent run ask -- --json --limit 4 "What is grace?"
-```
-
-Both ask and chat use the existing index. An OpenAI model can correct spelling, resolve follow-ups and choose up to five retrieval calls. It evaluates new passages after each call and can stop early or change the query.
-
-- `search_articles` runs hybrid search.
-- `search_scripture_reference` matches indexed verse references and ranges such as Romans 9:10-16.
-- `read_article` retrieves the indexed passages of a previously returned article by ID. It cannot open external URLs.
-
-The default limit is six results per search. Article reads can add more. Repeated passages are removed and the evidence budget is 30,000 tokens across all calls, so very long articles can be truncated. The five-call limit applies to retrieval tools, not total API calls. Planning, embeddings and final generation incur API charges. Set OPENAI_ANSWER_MODEL in .env to override gpt-4.1-mini with a model supporting Chat Completions, function calling and strict JSON schemas.
-
-The JSON result contains supported, answer and sources. Each bracketed number maps to a source ID and its article URL and passage number. Empty answers and missing or invalid citations return supported=false. Citation checks verify passage IDs only. Check the linked articles for accuracy. Use chat to inspect cited excerpts. The search command still runs one direct query and can return different results.
-
 ## Local chat
 
 With Python 3.11+ and uv on PATH, run `npm start` and open http://127.0.0.1:3000. The first question may take longer while uv installs dependencies. Set PORT to change the port. This single-user server listens only on loopback. Stop it with Ctrl+C. Set `GOTQUESTIONS_DEMO=1` before starting the server to try the web chat with the fixed offline fixture.
 
 For voice chat, tap the microphone, allow access and speak in English. A pause sends the transcript automatically. Tap again while listening to cancel or while speaking to stop playback. Tap once per follow-up. Browser speech support varies, and the browser may use online services for recognition.
 
-Spoken and typed questions use the same /ask endpoint and Python agent. The browser sends the transcript as text. For voice questions only, the server sends the completed answer without citation numbers to OpenAI for MP3 playback using gpt-4o-mini-tts. Speech generation incurs additional charges. Set OPENAI_TTS_VOICE in .env to change the default coral voice, then restart the server. Source citations stay on screen.
+Spoken and typed questions use the same `/ask` endpoint and Python agent. The browser automatically plays completed answers to voice questions. Automatic playback and **Play answer** send the answer text to `/speech` without citation numbers. The server generates an MP3 using `gpt-4o-mini-tts`. Speech generation incurs additional charges. Set `OPENAI_TTS_VOICE` in `.env` to change the default coral voice, then restart the server.
 
 Press Enter to send and Shift+Enter for a line break. Chat shows which retrieval tool is running and streams completed paragraphs after checking their citations. Select a citation to see the indexed passage and article link. New chat resets context. Completed chats and cited excerpts are saved in local storage for this browser and origin. Use Clear history to delete them.
 
 Select **Play answer** under any completed or saved answer to read it aloud using the same OpenAI voice. Select **Stop playback** to stop it.
 
 The agent receives up to four previous exchanges with the new question. Questions, history, and retrieved excerpts are shared with the OpenAI model. API keys and database credentials stay on the server.
-
-Run `node --test rag/agent.test.mjs rag/answer.test.mjs` for offline checks.
 
 ## Render pilot
 
@@ -105,4 +115,8 @@ Run `node --test rag/agent.test.mjs rag/answer.test.mjs` for offline checks.
 4. Ask a known indexed question and verify that a cited answer streams. Use **Play answer** to check speech. If Logfire is enabled, check the resulting trace.
 
 Render provides the default HTTPS origin automatically. For a custom domain, set `PUBLIC_ORIGIN` to its HTTPS origin. Render uses `/healthz` to check that the web process is responding.
+
+The hosted pilot allows 30 chat requests and 60 speech requests per rolling hour, with up to two active requests per route. The shared login shares these budgets. Set `PILOT_ASK_PER_HOUR` or `PILOT_SPEECH_PER_HOUR` in Render to change the hourly defaults. Each accepted request counts, including failed or canceled requests and each speech chunk for a long answer. The browser shows a retry message when a limit is reached.
+
+Limits are tracked in memory per web process and reset on restart. Keep this setup on one instance for a shared pilot budget. Loopback development is unrestricted by these pilot limits.
 

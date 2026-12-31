@@ -18,6 +18,7 @@ lexical_candidates AS (
     LIMIT $4
 ),
 ranked AS (
+    -- Rank each candidate list independently before combining their scores.
     SELECT article_url, position,
            1.0 / (60 + row_number() OVER (ORDER BY distance, article_url, position)) AS score
     FROM semantic_candidates

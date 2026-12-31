@@ -8,6 +8,15 @@ function save() {
   try { localStorage.setItem(key, JSON.stringify(chats)); }
   catch { $('#storage').textContent = 'Could not save changes to this browser'; }
 }
+class UsageLimitError extends Error {}
+async function checkResponse(response) {
+  if (response.ok) return;
+  if (response.status === 429) {
+    const result = await response.json().catch(() => null);
+    throw new UsageLimitError(result?.error || 'The pilot is busy. Try again later.');
+  }
+  throw Error();
+}
 function add(parent, tag, text, name) {
   const el = document.createElement(tag);
   if (name) el.className = name;
@@ -133,7 +142,7 @@ async function ask(question, voice = false) {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({question, history}), signal:controller.signal,
     });
-    if (!response.ok) throw Error();
+    await checkResponse(response);
     let pending = '';
     for await (const chunk of response.body.pipeThrough(new TextDecoderStream())) {
       if (controller !== request) return;
@@ -160,10 +169,12 @@ async function ask(question, voice = false) {
       }
     }
     throw Error();
-  } catch {
+  } catch (error) {
     if (controller !== request) return;
     reply.replaceChildren(progress);
-    report(controller.signal.aborted ? 'Answer stopped.' : 'Could not finish the answer. Check the server terminal.');
+    if (controller.signal.aborted) report('Answer stopped.');
+    else if (error instanceof UsageLimitError) report(error.message);
+    else report('Could not finish the answer. Check the server terminal.');
     add(reply, 'button', 'Try again').onclick = () => ask(question, voice);
   } finally {
     if (controller === request) idle();
@@ -246,7 +257,7 @@ async function speak(answer, button) {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: text.slice(0, end) }), signal,
       });
-      if (!response.ok) throw Error();
+      await checkResponse(response);
       const blob = await response.blob();
       signal.throwIfAborted();
       const url = URL.createObjectURL(blob);
@@ -266,9 +277,10 @@ async function speak(answer, button) {
     }
     if (!signal.aborted) stopVoice();
   } catch (error) {
-    if (!signal.aborted) stopVoice(error.name === 'NotAllowedError'
-      ? 'Allow audio playback in your browser for this site.'
-      : 'OpenAI voice playback failed. Check the server terminal.');
+    if (signal.aborted) return;
+    if (error instanceof UsageLimitError) stopVoice(error.message);
+    else if (error.name === 'NotAllowedError') stopVoice('Allow audio playback in your browser for this site.');
+    else stopVoice('OpenAI voice playback failed. Check the server terminal.');
   }
 }
 mic.onclick = () => {
