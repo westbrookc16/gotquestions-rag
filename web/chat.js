@@ -8,12 +8,12 @@ function save() {
   try { localStorage.setItem(key, JSON.stringify(chats)); }
   catch { $('#storage').textContent = 'Could not save changes to this browser'; }
 }
-class UsageLimitError extends Error {}
+class RequestError extends Error {}
 async function checkResponse(response) {
   if (response.ok) return;
   if (response.status === 429) {
     const result = await response.json().catch(() => null);
-    throw new UsageLimitError(result?.error || 'The pilot is busy. Try again later.');
+    throw new RequestError(result?.error || 'The pilot is busy. Try again later.');
   }
   throw Error();
 }
@@ -43,7 +43,7 @@ function createReply(question) {
     previous.setAttribute('aria-label', 'Answer to ' + previous.dataset.question);
   }
   const wrapper = add(article, 'div', '', 'reply');
-  const heading = add(wrapper, 'h2', 'GotQuestions');
+  const heading = add(wrapper, 'h2', 'Answer');
   heading.dataset.question = question;
   heading.setAttribute('aria-current', 'true');
   heading.setAttribute('aria-label', 'Current answer to ' + question);
@@ -78,10 +78,13 @@ function render(el, result) {
   if (result.sources.length) add(el, 'h3', 'Sources');
   for (const s of result.sources) {
     const d = refs[s.id] = add(el, 'details');
-    add(d, 'summary', '[' + s.id + '] ' + s.question + ' · Passage ' + s.passage);
+    const video = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(s.url);
+    const source = s.source || (video ? 'Trinity Gospel Church' : 'GotQuestions');
+    add(d, 'summary', '[' + s.id + '] ' + s.question + ' · ' + source + ' · Passage ' + s.passage);
     add(d, 'p', s.text);
-    if (/^https:\/\/(www\.)?gotquestions\.org\//i.test(s.url)) {
-      Object.assign(add(d, 'a', 'Read full article ↗'), { href:s.url, target:'_blank', rel:'noopener noreferrer' });
+    if (video || /^https:\/\/(www\.)?gotquestions\.org\//i.test(s.url)) {
+      const label = video ? 'Watch on YouTube ↗' : 'Read full article ↗';
+      Object.assign(add(d, 'a', label), { href:s.url, target:'_blank', rel:'noopener noreferrer' });
     }
   }
   return play;
@@ -151,7 +154,7 @@ async function ask(question, voice = false) {
       for (const line of lines) {
         const event = JSON.parse(line);
         const bottom = scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < 60;
-        if (event.error) throw Error();
+        if (event.error) throw new RequestError(event.error);
         if (event.reset) reply.replaceChildren(progress);
         let play;
         if (event.status) report(event.status);
@@ -173,7 +176,7 @@ async function ask(question, voice = false) {
     if (controller !== request) return;
     reply.replaceChildren(progress);
     if (controller.signal.aborted) report('Answer stopped.');
-    else if (error instanceof UsageLimitError) report(error.message);
+    else if (error instanceof RequestError) report(error.message);
     else report('Could not finish the answer. Check the server terminal.');
     add(reply, 'button', 'Try again').onclick = () => ask(question, voice);
   } finally {
@@ -295,7 +298,7 @@ async function speak(answer, button) {
     if (!signal.aborted) stopVoice();
   } catch (error) {
     if (signal.aborted) return;
-    if (error instanceof UsageLimitError) stopVoice(error.message);
+    if (error instanceof RequestError) stopVoice(error.message);
     else if (error.name === 'NotAllowedError') stopVoice('Allow audio playback in your browser for this site.');
     else stopVoice('OpenAI voice playback failed. Check the server terminal.');
   }

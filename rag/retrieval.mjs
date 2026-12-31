@@ -1,6 +1,6 @@
 import pg from 'pg';
 import { readFile } from 'node:fs/promises';
-import { bibleReferences, tokenCount } from './content.mjs';
+import { scriptureQuery, tokenCount } from './content.mjs';
 import { embed } from './embeddings.mjs';
 
 export function positiveInteger(value, fallback, max = Number.MAX_SAFE_INTEGER) {
@@ -33,9 +33,11 @@ export async function retrieve(question, options = {}) {
     );
     if (!status.ready) throw new Error('Run npm run ingest to initialize the search index.');
     const [vector] = await embed([question], options.signal);
-    const references = bibleReferences(question).split(' ').filter(Boolean).join(' | ');
+    const { references, chapterKeywords } = scriptureQuery(question);
     const sql = await readFile(new URL('./search.sql', import.meta.url), 'utf8');
-    const { rows } = await db.query(sql, [question, references, vector, Math.max(40, limit * 8), limit]);
+    const { rows } = await db.query(sql, [
+      question, references, vector, Math.max(40, limit * 8), limit, chapterKeywords,
+    ]);
     return rows;
   } finally {
     await db.end();
@@ -52,16 +54,27 @@ export async function lookup(name, query, limit, articleUrl) {
            WHERE a.url=$1 ORDER BY p.position LIMIT $2`;
     params = [articleUrl, limit];
   } else if (name === 'search_scripture_reference') {
-    const refs = bibleReferences(query).split(' ').filter(Boolean);
-    if (!refs.length) return [];
+    const { references, chapterKeywords } = scriptureQuery(query);
+    if (!references) return [];
     sql = `WITH matches AS (
       SELECT a.url, a.question, p.position + 1 AS passage, p.body AS text,
-             ts_rank(p.bible_refs, q) AS score
+             ts_rank(p.bible_refs, q.refs) + ts_rank_cd(p.keywords, q.chapter) AS score
       FROM gotquestions_rag.passages p JOIN gotquestions_rag.articles a ON a.url=p.article_url
-      CROSS JOIN to_tsquery('simple', $1) AS q
-      WHERE p.bible_refs @@ q
-    ) SELECT * FROM matches ORDER BY score DESC, url, passage LIMIT $2`;
-    params = [refs.join(' | '), limit];
+      CROSS JOIN (SELECT to_tsquery('simple', $1) AS refs,
+                         websearch_to_tsquery('english', $3) AS chapter) q
+      WHERE p.bible_refs @@ q.refs OR p.keywords @@ q.chapter
+    ), source_ranked AS (
+      SELECT *, url LIKE 'https://www.youtube.com/watch?v=%' AS is_sermon,
+             row_number() OVER (
+               PARTITION BY url LIKE 'https://www.youtube.com/watch?v=%'
+               ORDER BY score DESC, url, passage
+             ) AS source_rank
+      FROM matches
+    )
+    SELECT url, question, passage, text, score FROM source_ranked
+    ORDER BY (is_sermon AND source_rank <= LEAST(2, GREATEST(1, $2 / 2))) DESC, score DESC, url, passage
+    LIMIT $2`;
+    params = [references, limit, chapterKeywords];
   } else throw new Error('Unknown retrieval tool.');
   const db = await connect();
   try {

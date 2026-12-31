@@ -32,11 +32,18 @@ const bookPattern = [...aliases.keys()].sort((a, b) => b.length - a.length)
 const referencePattern = new RegExp(
   `\\b(${bookPattern})\\.?\\s+(\\d{1,3}):(\\d{1,3})(?:[–—-](\\d{1,3}))?\\b`, 'gi',
 );
+const chapterPattern = new RegExp(
+  `\\b(${bookPattern})\\.?\\s+(?:chapter\\s+)?(\\d{1,3})\\b(?!\\s*:\\s*\\d)`, 'gi',
+);
+
+function canonicalBook(name) {
+  return aliases.get(name.toLowerCase().replace(/\s+/g, '-').replace(/^([1-3])-/, '$1'));
+}
 
 export function bibleReferences(text) {
   const references = new Set();
   for (const [, name, chapter, first, last] of text.matchAll(referencePattern)) {
-    const book = aliases.get(name.toLowerCase().replace(/\s+/g, '-').replace(/^([1-3])-/, '$1'));
+    const book = canonicalBook(name);
     const start = Number(first);
     const end = Math.min(Number(last ?? first), start + 175);
     for (let verse = start; verse <= Math.max(start, end); verse++) {
@@ -46,17 +53,64 @@ export function bibleReferences(text) {
   return [...references].join(' ');
 }
 
-export function parseArticle(markdown, filename) {
-  const match = /^# ([^\n]+)\n+Source: ([^\n]+)\nAuthor: [^\n]+\n+## Answer\n+([\s\S]+)$/
-    .exec(markdown.replace(/\r\n/g, '\n').trim());
-  if (!match) throw new Error(`Invalid article Markdown in ${filename}.`);
+export function scriptureQuery(text) {
+  const references = new Set(bibleReferences(text).split(' ').filter(Boolean));
+  const chapterPhrases = new Set();
+  for (const [, name, rawChapter] of text.matchAll(chapterPattern)) {
+    const book = canonicalBook(name);
+    const chapter = Number(rawChapter);
+    references.add(`bibleref${book}${chapter}v:*`);
+    const title = book.replace(/^([1-3])/, '$1 ');
+    chapterPhrases.add(`"${title} ${chapter}"`);
+    chapterPhrases.add(`"${title} chapter ${chapter}"`);
+  }
+  return {
+    references: [...references].join(' | '),
+    chapterKeywords: [...chapterPhrases].join(' OR '),
+  };
+}
 
-  const [, rawQuestion, rawUrl, answer] = match;
+export function parseArticle(markdown, filename) {
+  const match = /^# ([^\n]+)\n+Source: ([^\n]+)\nAuthor: ([^\n]+)\n+## (Answer|Transcript)\n+([\s\S]+)$/
+    .exec(markdown.replace(/\r\n/g, '\n').trim());
+  if (!match) throw new Error(`Invalid article or transcript Markdown in ${filename}.`);
+
+  const [, rawQuestion, rawUrl, author, section, answer] = match;
   const url = URL.parse(rawUrl.trim());
+  const question = rawQuestion.trim();
+  if (!question) throw new Error(`Missing title in ${filename}.`);
+  if (section === 'Transcript') {
+    if (author.trim() !== 'Trinity Gospel Church') {
+      throw new Error(`Transcript author must be Trinity Gospel Church in ${filename}.`);
+    }
+    const id = youtubeVideoId(url);
+    if (!id) throw new Error(`Invalid HTTPS YouTube video URL in ${filename}.`);
+    const transcript = answer.split('\n')
+      .filter(line => !isTranscriptTimestamp(line.trim()))
+      .join('\n').trim();
+    if (!transcript) throw new Error(`Missing transcript text in ${filename}.`);
+    return { url: 'https://www.youtube.com/watch?v=' + id, question, answer: transcript };
+  }
   if (url?.origin !== 'https://www.gotquestions.org' || !/^\/[^/]+\.html$/i.test(url.pathname)) {
     throw new Error(`Invalid source URL in ${filename}.`);
   }
-  return { url: url.origin + url.pathname, question: rawQuestion.trim(), answer };
+  return { url: url.origin + url.pathname, question, answer };
+}
+
+function isTranscriptTimestamp(line) {
+  return /^(?:\d+:)?\d+:[0-5]\d$/.test(line)
+    || /^(?:\d+ hours?(?:, \d+ minutes?)?(?:, \d+ seconds?)?|\d+ minutes?(?:, \d+ seconds?)?|\d+ seconds?)$/i.test(line);
+}
+
+function youtubeVideoId(url) {
+  if (url?.protocol !== 'https:' || url.username || url.password || url.port) return null;
+  let id;
+  if (url.hostname === 'youtu.be') id = url.pathname.slice(1);
+  else if (['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)) {
+    if (url.pathname === '/watch') id = url.searchParams.get('v');
+    else id = /^\/(?:live|shorts)\/([\w-]+)\/?$/.exec(url.pathname)?.[1];
+  }
+  return /^[A-Za-z0-9_-]{11}$/.test(id ?? '') ? id : null;
 }
 
 export function tokenCount(text) {

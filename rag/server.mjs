@@ -17,6 +17,15 @@ if ((process.env.RENDER === 'true' && !publicOrigin) ||
 }
 const digest = value => createHash('sha256').update(value).digest();
 const expected = publicOrigin ? digest('pilot:' + password) : null;
+const answerErrors = [
+  [/answer validation:|maximum output retries/i,
+    'The model could not finish an answer with valid citations. Try asking about a smaller part of the chapter.'],
+  [/timed out|deadline|timeout/i, 'The answer timed out. Please try again.'],
+  [/initialize the search index|relation .*gotquestions_rag.* does not exist/i,
+    'The search database is unavailable or has not been seeded.'],
+  [/relevance check failed/i, 'The model could not finish checking the sources. Please try again.'],
+  [/connect|HTTP 429/i, 'A service needed to answer the question is unavailable. Please try again.'],
+];
 const hour = 60 * 60 * 1000;
 const maxConcurrent = 2;
 const limits = new Map([
@@ -176,7 +185,10 @@ createServer(async (req, res) => {
     if (res.destroyed) return;
     if (!res.headersSent) return fail(error instanceof SyntaxError ? 400 : 500);
     console.error(error.message);
-    res.end(JSON.stringify({ error: 'Could not complete the answer. Check the server terminal and try again.' }) + '\n');
+    // Forward a short description without sending subprocess diagnostics to the browser.
+    const message = answerErrors.find(([pattern]) => pattern.test(error.message))?.[1] ??
+      'Could not complete the answer. Check the server logs for details.';
+    res.end(JSON.stringify({ error: message }) + '\n');
   } finally {
     release?.();
   }

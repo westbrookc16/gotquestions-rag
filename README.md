@@ -1,7 +1,7 @@
 OK I got that working.
 # GotQuestions retrieval
 
-The scraper writes question-and-answer Markdown to `data/gotquestions`. The retrieval CLI indexes those files in PostgreSQL and returns ranked passages with canonical source URLs.
+The scraper writes question-and-answer Markdown to `data/gotquestions`. The retrieval CLI indexes those files and Trinity Gospel Church sermon transcripts in PostgreSQL and returns ranked passages with canonical source URLs.
 
 ## Start here
 
@@ -64,6 +64,32 @@ npm --silent run search -- --json --limit 5 "What is the difference between grac
 - Use `npm run ingest -- --dir data/gotquestions --limit 25` for a small initial import. The limit applies to Markdown files in filename order.
 - Live ingestion sends article questions and passages to OpenAI for embeddings. Repeat ingestion skips unchanged articles and atomically replaces passages for changed articles. Files missing from a later run stay indexed, so a limited run leaves the rest of the index intact.
 - Search embeds the question, combines exact cosine similarity with PostgreSQL keyword and Bible-reference matching, and returns up to six passages by default, with at most two per article. Scores are reciprocal rank fusion scores. The command returns retrieval results even when the corpus has no direct answer.
+
+## Import Trinity Gospel Church sermons
+
+Open a sermon video on the church's YouTube channel and copy its spoken transcript from **Show transcript** in the video description. If you manage the channel, you can also use your own caption export as the source text. Save one UTF-8 Markdown file per sermon under `data/trinity-gospel-church`, using the video title and its original URL.
+
+```markdown
+# Sermon title
+
+Source: https://www.youtube.com/watch?v=VIDEO_ID
+Author: Trinity Gospel Church
+
+## Transcript
+
+Paste the spoken transcript here.
+```
+
+Replace `VIDEO_ID` with the actual video ID. The importer also accepts YouTube share and livestream links and normalizes them to one watch URL per video. You can paste the transcript with its timestamps. The importer strips standalone timecodes such as `0:07` and `1:02:15`. Citations open the video at its main link.
+
+```powershell
+npm run ingest -- --dir data/trinity-gospel-church --dry-run
+npm run ingest -- --dir data/trinity-gospel-church
+```
+
+The dry run checks the files without using OpenAI or touching the database. The second command indexes them alongside the articles using the current `DATABASE_URL`. Use the Render database connection when you want the deployed chat to find the sermons. Article ingestion still defaults to `data/gotquestions`. The importer uses the local transcript files and does not pull videos from YouTube.
+
+Retrieval ranks sermon and article candidates independently and gives top sermon matches priority in the tool results. The agent uses directly relevant sermons as its primary source. It uses GotQuestions for gaps or questions the sermons do not address, and follows an explicit request for either source.
 
 ## Python agent
 
