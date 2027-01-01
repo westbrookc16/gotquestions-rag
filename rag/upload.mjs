@@ -1,5 +1,5 @@
 import { articleWithHash, indexArticles } from './cli.mjs';
-import { parseArticle } from './content.mjs';
+import { isPlaceholderAnswer, parseArticle } from './content.mjs';
 import { isLibrarySource, matchesLibrarySource } from './retrieval.mjs';
 
 const maxMarkdownBytes = 256 * 1024;
@@ -31,7 +31,7 @@ export async function importUpload(req, res, signal) {
     if (!matchesLibrarySource(article.url, source)) {
       return reply(422, { error: 'The file’s source URL does not match the selected source.' });
     }
-    if (/^coming\s+soon[.!]?$/i.test(article.answer.trim())) {
+    if (isPlaceholderAnswer(article.answer)) {
       return reply(422, { error: 'The file contains only a “Coming Soon” placeholder.' });
     }
   } catch (error) {

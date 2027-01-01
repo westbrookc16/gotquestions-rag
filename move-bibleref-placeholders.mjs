@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { copyFile, mkdir, readdir, readFile, realpath, unlink } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { parseArgs } from 'node:util';
-import { parseArticle } from './rag/content.mjs';
+import { isPlaceholderAnswer, parseArticle } from './rag/content.mjs';
 
 const { values } = parseArgs({
   options: {
@@ -16,7 +16,6 @@ const source = await realpath(values.dir);
 const destination = resolve(values.out);
 const entries = await readdir(source, { withFileTypes: true });
 const files = entries.filter(entry => entry.isFile() && entry.name.endsWith('.md'));
-const placeholder = /^coming\s+soon[.!]?$/i;
 const matches = [];
 const batchSize = 32;
 
@@ -24,7 +23,7 @@ async function isPlaceholder(filename) {
   const markdown = await readFile(join(source, filename), 'utf8');
   if (!/coming\s+soon[.!]?\s*$/i.test(markdown)) return false;
   const article = parseArticle(markdown, filename);
-  return article.url.startsWith('https://www.bibleref.com/') && placeholder.test(article.answer.trim());
+  return article.url.startsWith('https://www.bibleref.com/') && isPlaceholderAnswer(article.answer);
 }
 
 for (let offset = 0; offset < files.length; offset += batchSize) {

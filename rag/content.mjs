@@ -70,6 +70,10 @@ export function scriptureQuery(text) {
   };
 }
 
+export function isPlaceholderAnswer(answer) {
+  return /^coming\s+soon[.!]?$/i.test(answer.trim());
+}
+
 export function parseArticle(markdown, filename) {
   const match = /^# ([^\n]+)\n+Source: ([^\n]+)\nAuthor: ([^\n]+)\n+## (Answer|Transcript)\n+([\s\S]+)$/
     .exec(markdown.replace(/\r\n/g, '\n').trim());

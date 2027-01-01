@@ -116,6 +116,28 @@ npm run ingest -- --dir data/bibleref
 
 The cleanup script moves Markdown files whose entire answer is “Coming Soon!” to `data/bibleref-coming-soon`.
 
+### Refresh and reconcile indexed articles
+
+To refresh an existing Markdown file from its source, pass its URL with `--refresh`. Then run the usual import for that directory.
+
+```powershell
+npm run scrape -- --source bibleref --refresh --url https://www.bibleref.com/Romans/8/Romans-chapter-8.html
+npm run ingest -- --dir data/bibleref
+```
+
+The crawler and importer skip “Coming Soon” placeholders. To remove rows already indexed whose URLs are absent from your source files, use a **complete** directory for one source and the `DATABASE_URL` for the intended database.
+
+```powershell
+npm run reconcile -- --source bibleref --dir data/bibleref
+npm run --silent reconcile -- --source bibleref --dir data/bibleref --json > bibleref-removals.json
+```
+
+Review every URL in the plan. Entries uploaded through the web page may appear if you do not have their Markdown files locally. Remove any entries you want to keep from the plan’s `entries` list. To delete the remaining reviewed articles and their passages, run:
+
+```powershell
+npm run reconcile -- --source bibleref --dir data/bibleref --apply bibleref-removals.json
+```
+
 ## Upload one Markdown file
 
 Set a strong `UPLOAD_ADMIN_PASSWORD` in the web service’s Render Environment settings or in your ignored local `.env`. Open `/upload` and sign in with username `admin` and that password. Select the source, choose a Markdown file in the same format as the CLI importer, and select **Import file**. The page reports whether the file was imported, already indexed, or rejected. Files for an existing URL update the indexed passages when their content changes.
@@ -140,7 +162,7 @@ For live questions, follow the setup and ingestion steps above. The agent loads 
 - search_scripture_reference looks up indexed chapters, verses, or ranges.
 - read_article returns up to six passages from an article ID found earlier in the run.
 
-The agent returns an answer with numbered citations or reports insufficient evidence. Citation numbers refer to passage snapshots from the current run. A separate model checks whether each set of cited excerpts directly addresses the question. That check can add latency and model usage. It evaluates relevance to the question, while readers can use the excerpts to check individual claims. JSON output includes the cited excerpts and canonical URLs. Live questions and retrieved text are sent to OpenAI, and model and embedding requests can incur charges.
+The agent returns an answer with numbered citations or reports insufficient evidence. Citation numbers refer to passage snapshots from the current run. A separate model checks each draft paragraph against its cited excerpts for relevance and support for its claims. That check can add latency and model usage. JSON output includes the cited excerpts and canonical URLs. Live questions and retrieved text are sent to OpenAI, and model and embedding requests can incur charges.
 
 ### Logfire
 

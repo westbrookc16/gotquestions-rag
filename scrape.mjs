@@ -5,7 +5,7 @@ import { mkdir, readdir, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { parseArgs } from 'node:util';
-import { bibleRefCommentaryUrl } from './rag/content.mjs';
+import { bibleRefCommentaryUrl, isPlaceholderAnswer } from './rag/content.mjs';
 
 const { values } = parseArgs({ options: {
   source: { type: 'string', default: 'gotquestions' },
@@ -13,6 +13,7 @@ const { values } = parseArgs({ options: {
   limit: { type: 'string' },
   delay: { type: 'string', default: '2' },
   url: { type: 'string', multiple: true },
+  refresh: { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } });
 if (!['gotquestions', 'bibleref'].includes(values.source)) {
@@ -77,7 +78,7 @@ function filename(url) {
 
 async function main() {
   if (values.help) {
-    console.log('Usage: node scrape.mjs [--source gotquestions|bibleref] [--out DIRECTORY] [--limit COUNT] [--delay SECONDS] [--url URL ...]');
+    console.log('Usage: node scrape.mjs [--source gotquestions|bibleref] [--out DIRECTORY] [--limit COUNT] [--delay SECONDS] [--url URL ...] [--refresh]');
     return;
   }
   const limit = values.limit === undefined ? Infinity : Number(values.limit);
@@ -93,6 +94,7 @@ async function main() {
     if (!normalized) throw new Error('Unexpected commentary or article URL for ' + values.source + ': ' + url);
     return normalized;
   });
+  if (values.refresh && !selected?.length) throw new Error('--refresh requires at least one --url.');
 
   let nextRequest = 0;
   let interval = delay;
@@ -170,7 +172,7 @@ async function main() {
 
   await mkdir(out, { recursive: true });
   const existing = new Set(await readdir(out));
-  const pending = [...new Set(candidates)].filter(url => !existing.has(filename(url)));
+  const pending = [...new Set(candidates)].filter(url => values.refresh || !existing.has(filename(url)));
   console.log('Checking up to ' + pending.length + ' URLs with at least ' + interval / 1000 +
     ' seconds between requests. Output: ' + out);
   let written = 0;
@@ -180,12 +182,12 @@ async function main() {
     console.log('[' + (index + 1) + '/' + pending.length + '] Checking ' + url + ' (' + written + ' saved)');
     const page = await get(url);
     const article = page && extract(page.text, page.url);
-    if (!article) {
+    if (!article || isPlaceholderAnswer(article.answer)) {
       skipped++;
       continue;
     }
     const name = filename(article.url);
-    if (existing.has(name)) {
+    if (existing.has(name) && !values.refresh) {
       skipped++;
       continue;
     }
@@ -203,11 +205,12 @@ async function main() {
       '',
     ].join('\n'), 'utf8');
     await rename(temp, target);
+    const updated = existing.has(name);
     existing.add(name);
     written++;
-    console.log('Saved ' + name);
+    console.log((updated ? 'Refreshed ' : 'Saved ') + name);
   }
-  console.log('Saved ' + written + ' new file(s). Skipped ' + skipped + ' URL(s).');
+  console.log('Wrote ' + written + ' file(s). Skipped ' + skipped + ' URL(s).');
 }
 
 main().catch(error => {

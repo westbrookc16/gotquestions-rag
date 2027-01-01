@@ -5,6 +5,7 @@
   "scripts": {
     "scrape": "node scrape.mjs",
     "ingest": "node --env-file-if-exists=.env rag/cli.mjs ingest",
+    "reconcile": "node --env-file-if-exists=.env rag/cli.mjs reconcile",
     "search": "node --env-file-if-exists=.env rag/cli.mjs search",
     "start": "node --env-file-if-exists=.env rag/server.mjs"
   },
