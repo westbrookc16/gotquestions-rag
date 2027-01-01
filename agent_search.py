@@ -314,8 +314,8 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
         if issue := citation_issue(paragraphs, ctx.deps):
             print(f"Answer validation: {issue}", file=sys.stderr, flush=True)
             raise ModelRetry(issue)
-        #if not await ctx.deps.paragraphs_relevant(ctx.prompt, paragraphs):
-            #return Answer(supported=False, answer=INSUFFICIENT)
+        if not await ctx.deps.paragraphs_relevant(ctx.prompt, paragraphs):
+            return Answer(supported=False, answer=INSUFFICIENT)
         return Answer(supported=True, answer="\n\n".join(paragraphs))
 
     return agent
@@ -446,7 +446,7 @@ async def stream_answer(agent, prompt: str, evidence: Evidence, limits: UsageLim
             # Send a preview only when it has changed and all citations resolve.
             if complete == published or citation_issue(paragraphs, evidence):
                 continue
-            #if await evidence.paragraphs_relevant(prompt, paragraphs):
+            if await evidence.paragraphs_relevant(prompt, paragraphs):
                 published = complete
                 send_event({**answer_payload(Answer(supported=True, answer=complete), evidence),
                             "done": False})
