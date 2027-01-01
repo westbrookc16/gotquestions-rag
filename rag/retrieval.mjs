@@ -3,6 +3,22 @@ import { readFile } from 'node:fs/promises';
 import { scriptureQuery, tokenCount } from './content.mjs';
 import { embed } from './embeddings.mjs';
 
+const sourcePrefixes = new Map([
+  ['all', null],
+  ['gotquestions', 'https://www.gotquestions.org/'],
+  ['bibleref', 'https://www.bibleref.com/'],
+  ['trinity-gospel-church', 'https://www.youtube.com/watch?v='],
+]);
+
+export function isLibrarySource(source) {
+  return sourcePrefixes.has(source);
+}
+
+function sourcePrefix(source = 'all') {
+  if (!isLibrarySource(source)) throw new Error('Unknown library source.');
+  return sourcePrefixes.get(source);
+}
+
 export function positiveInteger(value, fallback, max = Number.MAX_SAFE_INTEGER) {
   if (value === undefined) return fallback;
   const number = Number(value);
@@ -26,6 +42,7 @@ export async function retrieve(question, options = {}) {
   if (!question) throw new Error('Provide a search question.');
   if (tokenCount(question) > 2000) throw new Error('Use a search question of at most 2,000 tokens.');
   const limit = positiveInteger(options.limit, 6, 50);
+  const prefix = sourcePrefix(options.source);
   const db = await connect();
   try {
     const { rows: [status] } = await db.query(
@@ -36,7 +53,7 @@ export async function retrieve(question, options = {}) {
     const { references, chapterKeywords } = scriptureQuery(question);
     const sql = await readFile(new URL('./search.sql', import.meta.url), 'utf8');
     const { rows } = await db.query(sql, [
-      question, references, vector, Math.max(40, limit * 8), limit, chapterKeywords,
+      question, references, vector, Math.max(40, limit * 8), limit, chapterKeywords, prefix,
     ]);
     return rows;
   } finally {
@@ -44,11 +61,12 @@ export async function retrieve(question, options = {}) {
   }
 }
 
-export async function lookup(name, query, limit, articleUrl) {
-  if (name === 'search_articles') return retrieve(query, { limit });
+export async function lookup(name, query, limit, articleUrl, source) {
+  if (name === 'search_articles') return retrieve(query, { limit, source });
+  const prefix = sourcePrefix(source);
   let sql, params;
   if (name === 'read_article') {
-    if (!articleUrl) return [];
+    if (!articleUrl || (prefix && !articleUrl.startsWith(prefix))) return [];
     sql = `SELECT a.url, a.question, p.position + 1 AS passage, p.body AS text
            FROM gotquestions_rag.passages p JOIN gotquestions_rag.articles a ON a.url=p.article_url
            WHERE a.url=$1 ORDER BY p.position LIMIT $2`;
@@ -62,12 +80,13 @@ export async function lookup(name, query, limit, articleUrl) {
       FROM gotquestions_rag.passages p JOIN gotquestions_rag.articles a ON a.url=p.article_url
       CROSS JOIN (SELECT to_tsquery('simple', $1) AS refs,
                          websearch_to_tsquery('english', $3) AS chapter) q
-      WHERE p.bible_refs @@ q.refs OR p.keywords @@ q.chapter
+      WHERE ($4::text IS NULL OR starts_with(p.article_url, $4))
+        AND (p.bible_refs @@ q.refs OR p.keywords @@ q.chapter)
     )
     SELECT url, question, passage, text, score FROM matches
     ORDER BY score DESC, url, passage
     LIMIT $2`;
-    params = [references, limit, chapterKeywords];
+    params = [references, limit, chapterKeywords, prefix];
   } else throw new Error('Unknown retrieval tool.');
   const db = await connect();
   try {

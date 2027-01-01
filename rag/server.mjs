@@ -4,6 +4,7 @@ import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 import { importUpload } from './upload.mjs';
+import { isLibrarySource } from './retrieval.mjs';
 
 const port = Number(process.env.PORT || 3000);
 const files = new Map([
@@ -115,11 +116,11 @@ function reserveRequest(route, res) {
 
 // Python reads one JSON request from stdin and writes JSON lines to stdout.
 // The final answer is returned only after the subprocess exits successfully.
-function askAgent(question, history, signal, send) {
+function askAgent(request, signal, send) {
   const args = ['run', 'agent_search.py', '--stdin', '--timings'];
   if (send) args.push('--stream');
   const fast = send ? process.env.GOTQUESTIONS_TEXT_FAST_PATH : process.env.GOTQUESTIONS_VOICE_FAST_PATH;
-  if (fast === '1' && !history.length) args.push('--fast');
+  if (fast === '1' && !request.history.length) args.push('--fast');
   if (process.env.GOTQUESTIONS_DEMO === '1') args.push('--demo');
   return new Promise((resolve, reject) => {
     let final;
@@ -153,7 +154,7 @@ function askAgent(question, history, signal, send) {
       }
     });
     child.stdin.on('error', reject);
-    child.stdin.end(JSON.stringify({ question, history }));
+    child.stdin.end(JSON.stringify(request));
   });
 }
 
@@ -225,7 +226,7 @@ createServer(async (req, res) => {
       raw += chunk;
       if (raw.length > 64000) return fail(413);
     }
-    const { question, history = [], text, sdp, stream = true, token } = JSON.parse(raw) ?? {};
+    const { question, history = [], source = 'all', text, sdp, stream = true, token } = JSON.parse(raw) ?? {};
     if (verify) {
       if (typeof token !== 'string' || !token || token.length > 2048) return fail(400);
       if (activeVerifications >= 10) return fail(429);
@@ -286,7 +287,7 @@ createServer(async (req, res) => {
     if (speaking) {
       if (typeof text !== 'string' || !text.trim() || text.length > 3000) return fail(400);
       if (!process.env.OPENAI_API_KEY) return fail(503);
-    } else if (typeof stream !== 'boolean' ||
+    } else if (typeof stream !== 'boolean' || !isLibrarySource(source) ||
         typeof question !== 'string' || !question.trim() || question.length > 1500 ||
         !Array.isArray(history) || history.length > 4 ||
         history.some(t => typeof t?.question !== 'string' || typeof t.answer !== 'string')) {
@@ -324,7 +325,7 @@ createServer(async (req, res) => {
     const signal = controller.signal;
     send?.({ status: 'Waiting for the answer model…' });
     const started = performance.now();
-    const result = await askAgent(question, history, signal, send);
+    const result = await askAgent({ question, history, source }, signal, send);
     signal.throwIfAborted();
     if (result.timings) result.timings.serverMs = Math.round(performance.now() - started);
     res.end(JSON.stringify(result) + '\n');

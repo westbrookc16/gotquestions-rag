@@ -86,7 +86,7 @@ function openChat(chat = []) {
   }
   scroll.scrollTop = chat.length ? scroll.scrollHeight : 0;
 }
-async function ask(question) {
+async function ask(question, source = $('#sourceFilter').value) {
   if (!question || request) return;
   stopVoice();
   const controller = request = new AbortController();
@@ -111,7 +111,7 @@ async function ask(question) {
     let firstCitedParagraphMs = null;
     const response = await apiFetch('/ask', {
       method:'POST', headers:{'Content-Type':'application/json'},
-      body: JSON.stringify({question, history}), signal:controller.signal,
+      body: JSON.stringify({question, history, source}), signal:controller.signal,
     });
     await checkResponse(response);
     let pending = '';
@@ -155,7 +155,7 @@ async function ask(question) {
     if (controller.signal.aborted) report('Answer stopped.');
     else if (error instanceof RequestError || error instanceof BrowserVerificationError) report(error.message);
     else report('Could not finish the answer. Check the server terminal.');
-    add(reply, 'button', 'Try again').onclick = () => ask(question);
+    add(reply, 'button', 'Try again').onclick = () => ask(question, source);
   } finally {
     if (controller === request) idle();
   }

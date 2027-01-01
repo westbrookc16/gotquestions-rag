@@ -154,6 +154,8 @@ With Python 3.11+ and uv on PATH, run `npm start` and open http://127.0.0.1:3000
 
 For voice chat, open **Voice Assistant** from the chat page, select **Start voice**, and allow microphone access. Ask questions aloud and select **End voice** when finished.
 
+The **Source** dropdown on both pages defaults to **All**. Select GotQuestions, BibleRef.com, or Trinity Gospel Church to restrict the next answer’s search and citations to that library.
+
 Spoken and typed questions use the same `/ask` endpoint and Python agent. The Voice Assistant reads the final answer through OpenAI Realtime. The chat page’s **Play answer** button sends the answer text to `/speech` without citation numbers. The server generates an MP3 using `gpt-4o-mini-tts`. Speech generation incurs additional charges. Set `OPENAI_TTS_VOICE` in `.env` to change the default coral playback voice, then restart the server.
 
 Set `GOTQUESTIONS_VOICE_FAST_PATH=1` on the server to try one hybrid search before falling back to the full research agent when the initial evidence is insufficient. Both paths check citations and source relevance. The browser console’s **Voice answer timing (ms)** entry reports lookup stages and the elapsed time from speech-end detection to the start of the Realtime audio stream.

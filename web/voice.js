@@ -6,6 +6,7 @@ const stop = document.querySelector('#stop');
 const status = document.querySelector('#status');
 const audio = document.querySelector('#audio');
 const answer = document.querySelector('#answer');
+const sourceFilter = document.querySelector('#sourceFilter');
 let active;
 
 function end(message) {
@@ -20,11 +21,11 @@ function end(message) {
   status.textContent = message;
 }
 
-async function lookup(question, signal) {
+async function lookup(question, source, signal) {
   const response = await apiFetch('/ask', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ question, stream: false }),
+    body: JSON.stringify({ question, source, stream: false }),
     signal,
   });
   if (!response.ok) throw new Error('Could not search the library.');
@@ -81,6 +82,7 @@ async function handleEvent(connection, event) {
   }
 
   const turn = connection.turn;
+  const source = sourceFilter.value;
   const lookupStartedAt = performance.now();
   status.textContent = 'Searching the library…';
   const results = await Promise.all(calls.map(async call => {
@@ -90,7 +92,7 @@ async function handleEvent(connection, event) {
       if (typeof question !== 'string' || !question.trim() || question.length > 1500) {
         throw new Error('The search question was invalid.');
       }
-      const result = await lookup(question, connection.controller.signal);
+      const result = await lookup(question, source, connection.controller.signal);
       return { call, question, result };
     } catch (error) {
       return { call, error: error.message };

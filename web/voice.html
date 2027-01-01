@@ -14,6 +14,14 @@
       <section>
         <h1>GotQuestions Live Voice</h1>
         <p>Ask a Bible question aloud. You can speak again to interrupt the AI voice.</p>
+        <label class="source-filter">Source
+          <select id="sourceFilter">
+            <option value="all">All</option>
+            <option value="gotquestions">GotQuestions</option>
+            <option value="bibleref">BibleRef.com</option>
+            <option value="trinity-gospel-church">Trinity Gospel Church</option>
+          </select>
+        </label>
         <button id="send" type="button">Start voice</button>
         <button id="stop" type="button" hidden>End voice</button>
         <div id="status">Microphone is off.</div>

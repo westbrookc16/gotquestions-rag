@@ -16,6 +16,7 @@ from contextlib import nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import perf_counter
+from typing import Literal
 
 import logfire
 from dotenv import load_dotenv
@@ -84,9 +85,13 @@ class Turn(BaseModel):
     answer: str
 
 
+LibrarySource = Literal["all", "gotquestions", "bibleref", "trinity-gospel-church"]
+
+
 class Question(BaseModel):
     question: str
     history: list[Turn] = field(default_factory=list)
+    source: LibrarySource = "all"
 
 
 @dataclass
@@ -95,6 +100,7 @@ class Evidence:
 
     demo: bool = False
     log_tool_io: bool = False
+    source: LibrarySource = "all"
     passages: dict[int, Passage] = field(default_factory=dict)
     articles: dict[str, str] = field(default_factory=dict)
     passage_ids: dict[tuple[str, int], int] = field(default_factory=dict)
@@ -164,6 +170,8 @@ class Evidence:
 
     def retrieve(self, name: str, query: str, url: str | None) -> list[dict]:
         if self.demo:
+            if self.source not in ("all", "gotquestions"):
+                return []
             rows = [{
                 "url": "https://example.invalid/grace",
                 "question": "What is grace? (demo fixture)",
@@ -173,7 +181,7 @@ class Evidence:
         else:
             process = subprocess.run(
                 ["node", "--env-file-if-exists=.env", "rag/python-retrieval.mjs",
-                 json.dumps([name, query, url]), str(RESULT_LIMIT)],
+                 json.dumps([name, query, url, self.source]), str(RESULT_LIMIT)],
                 cwd=ROOT, capture_output=True, encoding="utf-8", timeout=90,
             )
             if process.returncode:
@@ -237,7 +245,10 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
             "Answer questions about Christianity using indexed GotQuestions articles, "
             "BibleRef.com commentary, and Trinity Gospel Church sermons. "
             "Attribute each view to the cited source and keep the answer concise. "
-            "If the user names a source, use passages from that source. "
+            "The request's source field is the selected library. If it is not 'all', use only that "
+            "library: gotquestions means GotQuestions, bibleref means BibleRef.com, and "
+            "trinity-gospel-church means Trinity Gospel Church sermons. "
+            "If the user names a source and the selection is 'all', use passages from that source. "
             "Otherwise, lead with the sources that answer the specific question most directly. "
             "When sources are equally direct, prefer Trinity Gospel Church sermons. "
             "Mention Trinity Gospel Church or its sermons only in paragraphs that cite one of its sermons. "
@@ -472,7 +483,8 @@ def main() -> int:
     trace = not args.demo and bool(os.getenv("LOGFIRE_TOKEN"))
     if trace:
         logfire.configure(service_name="gotquestions-rag", console=False)
-    evidence = Evidence(demo=args.demo, log_tool_io=trace and os.getenv("LOGFIRE_TOOL_IO") == "1")
+    evidence = Evidence(demo=args.demo, source=request.source,
+                        log_tool_io=trace and os.getenv("LOGFIRE_TOOL_IO") == "1")
     started = perf_counter()
     path = "full"
     try:
