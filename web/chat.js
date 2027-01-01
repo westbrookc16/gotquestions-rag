@@ -1,4 +1,5 @@
 import { apiFetch, BrowserVerificationError } from './api.js';
+import { add, renderCitedAnswer } from './citations.js';
 
 const $ = selector => document.querySelector(selector);
 const input = $('textarea'), scroll = $('#scroll'), article = $('article');
@@ -18,13 +19,6 @@ async function checkResponse(response) {
     throw new RequestError(result?.error || 'The pilot is busy. Try again later.');
   }
   throw Error();
-}
-function add(parent, tag, text, name) {
-  const el = document.createElement(tag);
-  if (name) el.className = name;
-  if (text) el.textContent = text;
-  parent.append(el);
-  return el;
 }
 function menu() {
   const nav = $('nav');
@@ -53,43 +47,15 @@ function createReply(question) {
   return add(wrapper, 'div');
 }
 function render(el, result) {
-  el.replaceChildren();
-  const refs = [];
-  for (const text of result.answer.split('\n\n')) {
-    const p = add(el, 'p');
-    for (const part of text.split(/(\[\d+\])/)) {
-      if (!/^\[\d+\]$/.test(part) || !result.sources.some(s => s.id === Number(part.slice(1,-1)))) { p.append(part); continue; }
-      const id = Number(part.slice(1,-1));
-      const button = add(p, 'button', id, 'ref');
-      button.title = 'Show source ' + id;
-      button.onclick = () => {
-        refs[id].open = true;
-        refs[id].scrollIntoView({ block: 'nearest' });
-      };
-    }
-  }
-  let play;
-  if (result.done !== false && result.answer.trim()) {
-    play = add(el, 'button', '▶ Play answer', 'play-answer');
+  renderCitedAnswer(el, result, container => {
+    if (result.done === false || !result.answer.trim()) return;
+    const play = add(container, 'button', '▶ Play answer', 'play-answer');
     play.type = 'button';
     play.onclick = () => {
       if (speechButton === play) return stopVoice();
       speak(result.answer, play);
     };
-  }
-  if (result.sources.length) add(el, 'h3', 'Sources');
-  for (const s of result.sources) {
-    const d = refs[s.id] = add(el, 'details');
-    const video = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(s.url);
-    const commentary = /^https:\/\/www\.bibleref\.com\/[a-z0-9-]+\/\d+\/[a-z0-9-]+\.html$/i.test(s.url);
-    const source = s.source || (video ? 'Trinity Gospel Church' : commentary ? 'BibleRef.com' : 'GotQuestions');
-    add(d, 'summary', '[' + s.id + '] ' + s.question + ' · ' + source + ' · Passage ' + s.passage);
-    add(d, 'p', s.text);
-    if (video || commentary || /^https:\/\/(www\.)?gotquestions\.org\//i.test(s.url)) {
-      const label = video ? 'Watch on YouTube ↗' : commentary ? 'Read commentary on BibleRef.com ↗' : 'Read full article ↗';
-      Object.assign(add(d, 'a', label), { href:s.url, target:'_blank', rel:'noopener noreferrer' });
-    }
-  }
+  });
 }
 function resize() {
   input.style.height = 'auto';

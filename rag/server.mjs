@@ -5,7 +5,13 @@ import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
 
 const port = Number(process.env.PORT || 3000);
-const files = new Map([['/', 'index.html'], ['/chat.js', 'chat.js'], ['/api.js', 'api.js'], ['/style.css', 'style.css']]);
+const files = new Map([
+  ['/', 'index.html'],
+  ['/chat.js', 'chat.js'],
+  ['/api.js', 'api.js'],
+  ['/citations.js', 'citations.js'],
+  ['/style.css', 'style.css'],
+]);
 const types = { html: 'text/html', js: 'text/javascript', css: 'text/css' };
 const publicUrl = process.env.PUBLIC_ORIGIN || process.env.RENDER_EXTERNAL_URL;
 const publicOrigin = publicUrl ? new URL(publicUrl) : null;

@@ -1,0 +1,49 @@
+export function add(parent, tag, text, name) {
+  const element = document.createElement(tag);
+  if (name) element.className = name;
+  if (text) element.textContent = text;
+  parent.append(element);
+  return element;
+}
+
+export function renderCitedAnswer(container, result, renderActions) {
+  container.replaceChildren();
+  const sources = [...result.sources].sort((left, right) => left.id - right.id);
+  const sourceIds = new Set(sources.map(source => source.id));
+  const detailsById = new Map();
+
+  for (const text of result.answer.split('\n\n')) {
+    const paragraph = add(container, 'p');
+    for (const part of text.split(/(\[\d+\])/)) {
+      const id = /^\[\d+\]$/.test(part) ? Number(part.slice(1, -1)) : undefined;
+      if (!sourceIds.has(id)) {
+        paragraph.append(part);
+        continue;
+      }
+      const button = add(paragraph, 'button', String(id), 'ref');
+      button.type = 'button';
+      button.title = 'Show source ' + id;
+      button.onclick = () => {
+        const details = detailsById.get(id);
+        details.open = true;
+        details.scrollIntoView({ block: 'nearest' });
+      };
+    }
+  }
+
+  renderActions?.(container);
+  if (sources.length) add(container, 'h3', 'Sources');
+  for (const source of sources) {
+    const details = add(container, 'details');
+    detailsById.set(source.id, details);
+    const video = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(source.url);
+    const commentary = /^https:\/\/www\.bibleref\.com\/[a-z0-9-]+\/\d+\/[a-z0-9-]+\.html$/i.test(source.url);
+    const publisher = source.source || (video ? 'Trinity Gospel Church' : commentary ? 'BibleRef.com' : 'GotQuestions');
+    add(details, 'summary', '[' + source.id + '] ' + source.question + ' · ' + publisher + ' · Passage ' + source.passage);
+    add(details, 'p', source.text);
+    if (video || commentary || /^https:\/\/(www\.)?gotquestions\.org\//i.test(source.url)) {
+      const label = video ? 'Watch on YouTube ↗' : commentary ? 'Read commentary on BibleRef.com ↗' : 'Read full article ↗';
+      Object.assign(add(details, 'a', label), { href: source.url, target: '_blank', rel: 'noopener noreferrer' });
+    }
+  }
+}

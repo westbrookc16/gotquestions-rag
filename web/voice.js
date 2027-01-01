@@ -1,4 +1,5 @@
 import { apiFetch } from './api.js';
+import { add, renderCitedAnswer } from './citations.js';
 
 const start = document.querySelector('#send');
 const stop = document.querySelector('#stop');
@@ -32,25 +33,10 @@ async function lookup(question, signal) {
   return result;
 }
 
-function showSources(question, result) {
-  const heading = document.createElement('h2');
-  heading.textContent = question;
-  const text = document.createElement('p');
-  text.textContent = result.answer;
-  const list = document.createElement('ul');
-  for (const source of result.sources) {
-    const url = new URL(source.url, location.origin);
-    if (url.protocol !== 'https:' || ![
-      'www.gotquestions.org', 'gotquestions.org', 'www.bibleref.com', 'www.youtube.com',
-    ].includes(url.hostname)) continue;
-    const link = document.createElement('a');
-    link.href = url.href;
-    link.textContent = '[' + source.id + '] ' + source.question;
-    const item = document.createElement('li');
-    item.append(link);
-    list.append(item);
-  }
-  answer.replaceChildren(heading, text, list);
+function showAnswer(question, result) {
+  answer.replaceChildren();
+  add(answer, 'h2', question);
+  renderCitedAnswer(add(answer, 'div'), result);
 }
 
 async function handleEvent(connection, event) {
@@ -119,7 +105,7 @@ async function handleEvent(connection, event) {
     status.textContent = connection.lookupError ?? 'Preparing the spoken answer…';
   }
   for (const { call, question, result, error } of results) {
-    if (currentTurn && result) showSources(question, result);
+    if (currentTurn && result) showAnswer(question, result);
     connection.channel.send(JSON.stringify({
       type: 'conversation.item.create',
       item: {
