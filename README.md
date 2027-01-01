@@ -108,9 +108,13 @@ Paste the commentary text here.
 ```
 
 ```powershell
+node move-bibleref-placeholders.mjs --dry-run
+node move-bibleref-placeholders.mjs
 npm run ingest -- --dir data/bibleref --dry-run
 npm run ingest -- --dir data/bibleref
 ```
+
+The cleanup script moves Markdown files whose entire answer is “Coming Soon!” to `data/bibleref-coming-soon`.
 
 The second command adds the commentary to the same index as sermons and GotQuestions articles. Citations identify BibleRef.com and link to the original page. The importer reads local files.
 
