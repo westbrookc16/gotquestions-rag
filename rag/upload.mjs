@@ -1,12 +1,8 @@
 import { articleWithHash, indexArticles } from './cli.mjs';
 import { parseArticle } from './content.mjs';
+import { isLibrarySource, matchesLibrarySource } from './retrieval.mjs';
 
 const maxMarkdownBytes = 256 * 1024;
-const sourceOrigins = new Map([
-  ['gotquestions', 'https://www.gotquestions.org'],
-  ['bibleref', 'https://www.bibleref.com'],
-  ['trinity-gospel-church', 'https://www.youtube.com'],
-]);
 
 export async function importUpload(req, res, signal) {
   const reply = (status, result) => {
@@ -30,9 +26,9 @@ export async function importUpload(req, res, signal) {
         typeof markdown !== 'string' || Buffer.byteLength(markdown) > maxMarkdownBytes) {
       return reply(400, { error: 'Choose a Markdown (.md) file up to 256 KiB.' });
     }
-    if (!sourceOrigins.has(source)) return reply(400, { error: 'Select a source.' });
+    if (source === 'all' || !isLibrarySource(source)) return reply(400, { error: 'Select a source.' });
     article = parseArticle(markdown, filename);
-    if (new URL(article.url).origin !== sourceOrigins.get(source)) {
+    if (!matchesLibrarySource(article.url, source)) {
       return reply(422, { error: 'The file’s source URL does not match the selected source.' });
     }
     if (/^coming\s+soon[.!]?$/i.test(article.answer.trim())) {

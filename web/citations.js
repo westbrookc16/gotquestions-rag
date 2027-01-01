@@ -37,12 +37,15 @@ export function renderCitedAnswer(container, result, renderActions) {
     const details = add(container, 'details');
     detailsById.set(source.id, details);
     const video = /^https:\/\/www\.youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}$/.test(source.url);
+    const churchVideo = /^https:\/\/trinitygospelchurch\.org\/media\/[a-z0-9_-]+\/[a-z0-9-]+$/i.test(source.url);
     const commentary = /^https:\/\/www\.bibleref\.com\/[a-z0-9-]+\/\d+\/[a-z0-9-]+\.html$/i.test(source.url);
-    const publisher = source.source || (video ? 'Trinity Gospel Church' : commentary ? 'BibleRef.com' : 'GotQuestions');
+    const publisher = source.source || (video || churchVideo ? 'Trinity Gospel Church' : commentary ? 'BibleRef.com' : 'GotQuestions');
     add(details, 'summary', '[' + source.id + '] ' + source.question + ' · ' + publisher + ' · Passage ' + source.passage);
     add(details, 'p', source.text);
-    if (video || commentary || /^https:\/\/(www\.)?gotquestions\.org\//i.test(source.url)) {
-      const label = video ? 'Watch on YouTube ↗' : commentary ? 'Read commentary on BibleRef.com ↗' : 'Read full article ↗';
+    if (video || churchVideo || commentary || /^https:\/\/(www\.)?gotquestions\.org\//i.test(source.url)) {
+      const label = video ? 'Watch on YouTube ↗'
+        : churchVideo ? 'Watch on Trinity Gospel Church ↗'
+        : commentary ? 'Read commentary on BibleRef.com ↗' : 'Read full article ↗';
       Object.assign(add(details, 'a', label), { href: source.url, target: '_blank', rel: 'noopener noreferrer' });
     }
   }

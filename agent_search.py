@@ -61,7 +61,7 @@ class Passage(BaseModel):
 
     @property
     def source(self) -> str:
-        if self.url.startswith("https://www.youtube.com/watch?v="):
+        if self.url.startswith(("https://www.youtube.com/watch?v=", "https://trinitygospelchurch.org/media/")):
             return CHURCH_SOURCE
         if self.url.startswith("https://www.bibleref.com/"):
             return "BibleRef.com"

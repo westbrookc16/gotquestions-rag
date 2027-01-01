@@ -66,12 +66,12 @@ npm --silent run search -- --json --limit 5 "What is the difference between grac
 
 ## Import Trinity Gospel Church sermons
 
-Open a sermon video on the church's YouTube channel and copy its spoken transcript from **Show transcript** in the video description. If you manage the channel, you can also use your own caption export as the source text. Save one UTF-8 Markdown file per sermon under `data/trinity-gospel-church`, using the video title and its original URL.
+Save one UTF-8 Markdown file per sermon under `data/trinity-gospel-church`, using the video title and either its page on the church website or its YouTube link. Paste the spoken transcript or caption export into the file.
 
 ```markdown
-# Sermon title
+# The Powerful Love of God
 
-Source: https://www.youtube.com/watch?v=VIDEO_ID
+Source: https://trinitygospelchurch.org/media/829jtt7/the-powerful-love-of-god
 Author: Trinity Gospel Church
 
 ## Transcript
@@ -79,7 +79,7 @@ Author: Trinity Gospel Church
 Paste the spoken transcript here.
 ```
 
-Replace `VIDEO_ID` with the actual video ID. The importer also accepts YouTube share and livestream links and normalizes them to one watch URL per video. You can paste the transcript with its timestamps. The importer strips standalone timecodes such as `0:07` and `1:02:15`. Citations open the video at its main link.
+The importer accepts church media pages and YouTube watch, share, and livestream links. It strips standalone timecodes such as `0:07` and `1:02:15` from the transcript. Citations open the video at its source page.
 
 ```powershell
 npm run ingest -- --dir data/trinity-gospel-church --dry-run

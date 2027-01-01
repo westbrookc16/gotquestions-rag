@@ -83,13 +83,13 @@ export function parseArticle(markdown, filename) {
     if (author.trim() !== 'Trinity Gospel Church') {
       throw new Error(`Transcript author must be Trinity Gospel Church in ${filename}.`);
     }
-    const id = youtubeVideoId(url);
-    if (!id) throw new Error(`Invalid HTTPS YouTube video URL in ${filename}.`);
+    const videoUrl = sermonVideoUrl(url);
+    if (!videoUrl) throw new Error(`Invalid HTTPS YouTube or Trinity Gospel Church media URL in ${filename}.`);
     const transcript = answer.split('\n')
       .filter(line => !isTranscriptTimestamp(line.trim()))
       .join('\n').trim();
     if (!transcript) throw new Error(`Missing transcript text in ${filename}.`);
-    return { url: 'https://www.youtube.com/watch?v=' + id, question, answer: transcript };
+    return { url: videoUrl, question, answer: transcript };
   }
   if (url?.origin === 'https://www.bibleref.com') {
     const canonical = bibleRefCommentaryUrl(rawUrl.trim());
@@ -119,8 +119,17 @@ function isTranscriptTimestamp(line) {
     || /^(?:\d+ hours?(?:, \d+ minutes?)?(?:, \d+ seconds?)?|\d+ minutes?(?:, \d+ seconds?)?|\d+ seconds?)$/i.test(line);
 }
 
-function youtubeVideoId(url) {
+function sermonVideoUrl(url) {
   if (url?.protocol !== 'https:' || url.username || url.password || url.port) return null;
+  if (['trinitygospelchurch.org', 'www.trinitygospelchurch.org'].includes(url.hostname)) {
+    const path = /^(\/media\/[a-z0-9_-]+\/[a-z0-9-]+)\/?$/i.exec(url.pathname)?.[1];
+    return path && 'https://trinitygospelchurch.org' + path;
+  }
+  const id = youtubeVideoId(url);
+  return id && 'https://www.youtube.com/watch?v=' + id;
+}
+
+function youtubeVideoId(url) {
   let id;
   if (url.hostname === 'youtu.be') id = url.pathname.slice(1);
   else if (['youtube.com', 'www.youtube.com', 'm.youtube.com'].includes(url.hostname)) {

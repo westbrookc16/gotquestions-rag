@@ -45,11 +45,26 @@ test('invalid or unattributed transcript sources are rejected', () => {
     'https://www.youtube.com.evil.example/watch?v=AbCdEf12345',
     'https://www.youtube.com/watch?v=short',
     'http://youtu.be/AbCdEf12345',
+    'https://trinitygospelchurch.org.evil.example/media/829jtt7/the-powerful-love-of-god',
+    'https://trinitygospelchurch.org/about',
+    'http://trinitygospelchurch.org/media/829jtt7/the-powerful-love-of-god',
   ]) {
-    assert.throws(() => parseArticle(transcript(url), 'grace.md'), /Invalid HTTPS YouTube/);
+    assert.throws(() => parseArticle(transcript(url), 'grace.md'), /Invalid HTTPS YouTube or Trinity Gospel Church media URL/);
   }
   assert.throws(() => parseArticle(transcript('https://youtu.be/AbCdEf12345', 'Other'), 'grace.md'),
     /Transcript author/);
+});
+
+test('church-hosted transcripts use the canonical media page as their source', () => {
+  const url = 'https://trinitygospelchurch.org/media/829jtt7/the-powerful-love-of-god';
+  const alternate = url.replace('://', '://www.') + '/?share=1#player';
+  for (const input of [url, alternate]) {
+    assert.deepEqual(parseArticle(transcript(input), 'grace.md'), {
+      url,
+      question: 'Grace',
+      answer: 'Grace is a gift.',
+    });
+  }
 });
 
 test('transcript timestamps are removed and Bible references in captions are kept', () => {

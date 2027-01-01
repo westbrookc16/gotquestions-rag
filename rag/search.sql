@@ -6,7 +6,7 @@ WITH input AS (
 semantic_candidates AS (
     SELECT article_url, position, embedding <=> $3::vector AS distance
     FROM gotquestions_rag.passages
-    WHERE $7::text IS NULL OR starts_with(article_url, $7)
+    WHERE $7::text[] IS NULL OR article_url LIKE ANY($7)
     ORDER BY distance, article_url, position
     LIMIT $4
 ),
@@ -16,7 +16,7 @@ lexical_candidates AS (
                + ts_rank_cd(p.keywords, i.chapter_keywords)
                + CASE WHEN p.bible_refs @@ i.bible_refs THEN 1 ELSE 0 END AS relevance
     FROM gotquestions_rag.passages p CROSS JOIN input i
-    WHERE ($7::text IS NULL OR starts_with(p.article_url, $7))
+    WHERE ($7::text[] IS NULL OR p.article_url LIKE ANY($7))
       AND (p.keywords @@ i.keywords OR p.keywords @@ i.chapter_keywords OR p.bible_refs @@ i.bible_refs)
     ORDER BY relevance DESC, article_url, position
     LIMIT $4
