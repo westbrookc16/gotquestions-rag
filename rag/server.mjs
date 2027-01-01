@@ -1,8 +1,9 @@
 import { createServer } from 'node:http';
 import { execFile } from 'node:child_process';
-import { createHmac, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { createInterface } from 'node:readline';
+import { importUpload } from './upload.mjs';
 
 const port = Number(process.env.PORT || 3000);
 const files = new Map([
@@ -24,6 +25,10 @@ if (voiceEnabled) {
 const turnstileSiteKey = process.env.TURNSTILE_SITE_KEY;
 const turnstileSecret = process.env.TURNSTILE_SECRET_KEY;
 const turnstileEnabled = publicOrigin && /^[\w-]+$/.test(turnstileSiteKey ?? '') && turnstileSecret;
+const uploadPassword = process.env.UPLOAD_ADMIN_PASSWORD;
+const uploadCredentials = uploadPassword
+  ? createHash('sha256').update('admin:' + uploadPassword).digest()
+  : null;
 if ((process.env.RENDER === 'true' && !publicOrigin) ||
     (publicOrigin && publicOrigin.protocol !== 'https:')) {
   throw new Error('Hosted chat requires an HTTPS public origin.');
@@ -168,6 +173,31 @@ createServer(async (req, res) => {
     const requestHost = req.headers.host;
     const allowedHosts = publicOrigin ? [publicOrigin.host] : [host + ':' + port, 'localhost:' + port];
     if (!allowedHosts.includes(requestHost)) return fail(403);
+    if (req.url === '/upload' || req.url === '/upload.js') {
+      const posting = req.url === '/upload' && req.method === 'POST';
+      if (!uploadCredentials || (!posting && req.method !== 'GET')) return fail(404);
+      if (posting && (req.headers.origin !== (publicOrigin?.origin ?? 'http://' + requestHost) ||
+          req.headers['content-type'] !== 'application/json')) return fail(403);
+      const credentials = req.headers.authorization?.match(/^Basic ([A-Za-z0-9+/=]+)$/i);
+      if (!credentials || !timingSafeEqual(uploadCredentials,
+        createHash('sha256').update(Buffer.from(credentials[1], 'base64')).digest())) {
+        res.setHeader('WWW-Authenticate', 'Basic realm="GotQuestions uploader", charset="UTF-8"');
+        return fail(401);
+      }
+      if (posting) {
+        try {
+          return await importUpload(req, res, controller.signal);
+        } catch (error) {
+          if (res.destroyed) return;
+          console.error('Upload failed:', error.message);
+          res.writeHead(500, { 'Content-Type': 'application/json; charset=utf-8' });
+          return res.end(JSON.stringify({ error: 'The file could not be indexed. Check the server logs.' }));
+        }
+      }
+      const file = req.url === '/upload' ? 'upload.html' : 'upload.js';
+      res.setHeader('Content-Type', types[file.split('.')[1]] + '; charset=utf-8');
+      return res.end(await readFile(new URL('../web/' + file, import.meta.url), 'utf8'));
+    }
     if (req.method === 'GET' && files.has(req.url)) {
       const file = files.get(req.url);
       res.setHeader('Content-Type', types[file.split('.')[1]] + '; charset=utf-8');

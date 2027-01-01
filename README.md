@@ -116,6 +116,10 @@ npm run ingest -- --dir data/bibleref
 
 The cleanup script moves Markdown files whose entire answer is “Coming Soon!” to `data/bibleref-coming-soon`.
 
+## Upload one Markdown file
+
+Set a strong `UPLOAD_ADMIN_PASSWORD` in the web service’s Render Environment settings or in your ignored local `.env`. Open `/upload` and sign in with username `admin` and that password. Select the source, choose a Markdown file in the same format as the CLI importer, and select **Import file**. The page reports whether the file was imported, already indexed, or rejected. Files for an existing URL update the indexed passages when their content changes.
+
 The second command adds the commentary to the same index as sermons and GotQuestions articles. Citations identify BibleRef.com and link to the original page. The importer reads local files.
 
 ## Python agent

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Upload Markdown · GotQuestions</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/upload.js"></script>
+</head>
+<body>
+  <main>
+    <header><a href="/">Back to GotQuestions chat</a></header>
+    <div id="scroll">
+      <section class="upload-panel">
+        <h1>Upload Markdown</h1>
+        <p>Select the source that matches the file’s Source URL. Uploading a changed file for an existing URL updates its indexed passages.</p>
+        <form id="uploadForm">
+          <label for="source">Source</label>
+          <select id="source" required>
+            <option value="">Choose a source</option>
+            <option value="gotquestions">GotQuestions</option>
+            <option value="bibleref">BibleRef.com</option>
+            <option value="trinity-gospel-church">Trinity Gospel Church</option>
+          </select>
+          <label for="file">Markdown file</label>
+          <input id="file" type="file" accept=".md" required>
+          <p class="upload-hint">Up to 256 KiB. Use the same Markdown format as the command-line importer.</p>
+          <button type="submit" id="send">Import file</button>
+        </form>
+        <p id="uploadStatus" role="status"></p>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

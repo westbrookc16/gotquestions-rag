@@ -14,6 +14,13 @@ const usage = [
 const batchSize = 48;
 const indexVersion = `1:${model}:${dimensions}`;
 
+export function articleWithHash(article) {
+  const hash = createHash('sha256').update(JSON.stringify([
+    indexVersion, article.question, article.answer,
+  ])).digest('hex');
+  return { ...article, hash };
+}
+
 async function readArticles(directory, limit) {
   const files = (await readdir(directory, { withFileTypes: true }))
     .filter(entry => entry.isFile() && entry.name.endsWith('.md'))
@@ -22,15 +29,12 @@ async function readArticles(directory, limit) {
 
   const articles = new Map();
   for (const filename of files) {
-    const article = parseArticle(await readFile(join(directory, filename), 'utf8'), filename);
-    const hash = createHash('sha256').update(JSON.stringify([
-      indexVersion, article.question, article.answer,
-    ])).digest('hex');
+    const article = articleWithHash(parseArticle(await readFile(join(directory, filename), 'utf8'), filename));
     const existing = articles.get(article.url);
-    if (existing && existing.hash !== hash) {
+    if (existing && existing.hash !== article.hash) {
       throw new Error(`Conflicting Markdown files for ${article.url}.`);
     }
-    articles.set(article.url, { ...article, hash });
+    articles.set(article.url, article);
   }
   return [...articles.values()];
 }
@@ -96,10 +100,22 @@ async function ingest(options) {
     return;
   }
 
+  const result = await indexArticles(articles, {
+    onProgress: (completed, total) => console.log(`Indexed ${completed}/${total} changed articles.`),
+  });
+  console.log(`Indexed ${result.indexed} articles. Skipped ${result.unchanged} unchanged.`);
+}
+
+export async function indexArticles(articles, { waitForLock = true, onProgress } = {}) {
   const db = await connect();
   try {
     // Serialize index writers. Closing the session releases the lock even if ingestion fails.
-    await db.query('SELECT pg_advisory_lock(1589764343, 1)');
+    if (waitForLock) {
+      await db.query('SELECT pg_advisory_lock(1589764343, 1)');
+    } else {
+      const { rows: [status] } = await db.query('SELECT pg_try_advisory_lock(1589764343, 1) AS acquired');
+      if (!status.acquired) return null;
+    }
     await db.query(await readFile(new URL('./schema.sql', import.meta.url), 'utf8'));
     const { rows } = await db.query('SELECT url, index_hash FROM gotquestions_rag.articles');
     const indexed = new Map(rows.map(row => [row.url, row.index_hash]));
@@ -112,7 +128,7 @@ async function ingest(options) {
       if (batch.length && passageCount + prepared.passages.length > batchSize) {
         await storeBatch(db, batch);
         completed += batch.length;
-        console.log(`Indexed ${completed}/${changed.length} changed articles.`);
+        onProgress?.(completed, changed.length);
         batch = [];
         passageCount = 0;
       }
@@ -120,7 +136,7 @@ async function ingest(options) {
       passageCount += prepared.passages.length;
     }
     if (batch.length) await storeBatch(db, batch);
-    console.log(`Indexed ${changed.length} articles. Skipped ${articles.length - changed.length} unchanged.`);
+    return { indexed: changed.length, unchanged: articles.length - changed.length };
   } finally {
     await db.end();
   }
