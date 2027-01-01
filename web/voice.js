@@ -1,5 +1,5 @@
 import { apiFetch } from './api.js';
-import { add, renderCitedAnswer } from './citations.js';
+import { add, renderCitedAnswer, renderFollowUps } from './citations.js';
 
 const start = document.querySelector('#send');
 const stop = document.querySelector('#stop');
@@ -37,7 +37,9 @@ async function lookup(question, source, signal) {
 function showAnswer(question, result) {
   answer.replaceChildren();
   add(answer, 'h2', question);
-  renderCitedAnswer(add(answer, 'div'), result);
+  const body = add(answer, 'div');
+  renderCitedAnswer(body, result);
+  renderFollowUps(body, result);
 }
 
 async function handleEvent(connection, event) {

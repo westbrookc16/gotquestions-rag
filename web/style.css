@@ -38,6 +38,9 @@ article{margin:0 auto;line-height:1.75;color:#28342e;font-size:16px;overflow-wra
 .reply h2{margin:0;font:bold 19px Georgia;color:var(--green)}
 .reply p{margin:10px 0}
 .play-answer{margin-top:4px;border:1px solid var(--line);color:var(--green);font-size:13px}
+.follow-ups{padding-left:24px;margin:8px 0}
+.follow-ups li+li{margin-top:6px}
+.follow-ups button{padding:3px 8px;text-align:left;color:var(--green);text-decoration:underline}
 .ref{font-size:12px;background:#e3eadc;padding:2px 6px;color:var(--green)}
 details{border-bottom:1px solid var(--line);font-size:14px;padding:9px 0}
 summary,a{cursor:pointer;color:var(--green);font-weight:600}

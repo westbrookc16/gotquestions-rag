@@ -74,6 +74,7 @@ class Passage(BaseModel):
 class Answer(BaseModel):
     supported: bool
     answer: str
+    follow_up_questions: list[str] = field(default_factory=list)
 
 
 class Relevance(BaseModel):
@@ -219,6 +220,7 @@ def demo_model(messages, info):
         "supported": True,
         "answer": "Grace is a gift received without earning it. [1]\n\n"
                   "The sample passage describes grace as something given. [1]",
+        "follow_up_questions": ["How does grace relate to faith?", "What is the difference between grace and mercy?"],
     })])
 
 
@@ -275,6 +277,10 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
             "Cite every substantive claim with the passage's numeric citation in brackets, "
             "for example [1]. Use individual bracketed citations and no separate bibliography. "
             f"Write at most {MAX_PARAGRAPHS} paragraphs. Separate them with a blank line and cite each paragraph. "
+            "For supported answers, include up to two short, distinct follow-up questions in "
+            "follow_up_questions. Make them understandable on their own and relevant to the answer. "
+            "Use the evidence already available to choose them. Do not search for their answers or "
+            "include them in the answer text. Leave the list empty if there is no useful follow-up. "
             "If evidence is insufficient, set supported to false and explain briefly without citations."
         ),
     )
@@ -316,7 +322,10 @@ def build_agent(demo: bool, trace: bool = False) -> Agent[Evidence, Answer]:
             raise ModelRetry(issue)
         if not await ctx.deps.paragraphs_relevant(ctx.prompt, paragraphs):
             return Answer(supported=False, answer=INSUFFICIENT)
-        return Answer(supported=True, answer="\n\n".join(paragraphs))
+        questions = (text.strip() for text in output.follow_up_questions)
+        suggestions = dict.fromkeys(q for q in questions if 1 < len(q) <= 120 and q.endswith("?"))
+        return Answer(supported=True, answer="\n\n".join(paragraphs),
+                      follow_up_questions=list(suggestions)[:2])
 
     return agent
 

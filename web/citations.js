@@ -50,3 +50,19 @@ export function renderCitedAnswer(container, result, renderActions) {
     }
   }
 }
+
+export function renderFollowUps(container, result, onSelect) {
+  if (result.done === false || !result.supported || !result.follow_up_questions?.length) return;
+  add(container, 'h3', 'Suggested follow-up questions');
+  const list = add(container, 'ul', '', 'follow-ups');
+  for (const question of result.follow_up_questions) {
+    const item = add(list, 'li');
+    if (onSelect) {
+      const button = add(item, 'button', question);
+      button.type = 'button';
+      button.onclick = () => onSelect(question);
+    } else {
+      item.textContent = question;
+    }
+  }
+}

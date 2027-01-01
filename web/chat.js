@@ -1,5 +1,5 @@
 import { apiFetch, BrowserVerificationError } from './api.js';
-import { add, renderCitedAnswer } from './citations.js';
+import { add, renderCitedAnswer, renderFollowUps } from './citations.js';
 
 const $ = selector => document.querySelector(selector);
 const input = $('textarea'), scroll = $('#scroll'), article = $('article');
@@ -56,6 +56,7 @@ function render(el, result) {
       speak(result.answer, play);
     };
   });
+  renderFollowUps(el, result, ask);
 }
 function resize() {
   input.style.height = 'auto';
