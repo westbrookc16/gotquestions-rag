@@ -62,8 +62,14 @@ function resize() {
   input.style.height = 'auto';
   input.style.height = input.scrollHeight + 'px';
 }
+function setQuestionControlsDisabled(disabled) {
+  for (const control of document.querySelectorAll('#ideas button, .follow-ups button, .retry-question, #sourceFilter')) {
+    control.disabled = disabled;
+  }
+}
 function idle() {
   request = null;
+  setQuestionControlsDisabled(false);
   $('#send').textContent = '↑';
   $('#send').ariaLabel = 'Send question';
   input.required = true;
@@ -91,6 +97,7 @@ async function ask(question, source = $('#sourceFilter').value) {
   if (!question || request) return;
   stopVoice();
   const controller = request = new AbortController();
+  setQuestionControlsDisabled(true);
   input.value = '';
   resize();
   input.required = false;
@@ -156,7 +163,7 @@ async function ask(question, source = $('#sourceFilter').value) {
     if (controller.signal.aborted) report('Answer stopped.');
     else if (error instanceof RequestError || error instanceof BrowserVerificationError) report(error.message);
     else report('Could not finish the answer. Check the server terminal.');
-    add(reply, 'button', 'Try again').onclick = () => ask(question, source);
+    add(reply, 'button', 'Try again', 'retry-question').onclick = () => ask(question, source);
   } finally {
     if (controller === request) idle();
   }
