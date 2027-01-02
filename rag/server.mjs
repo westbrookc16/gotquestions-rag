@@ -96,12 +96,14 @@ function reserveRequest(route, res) {
   const limit = limits.get(route);
   const now = performance.now();
   limit.starts = limit.starts.filter(start => now - start < hour);
-  let retryAfter, message;
+  let retryAfter, message, reason;
   if (limit.starts.length >= limit.hourly) {
+    reason = 'hourly';
     retryAfter = Math.ceil((hour - (now - limit.starts[0])) / 1000);
     message = 'The shared hourly limit was reached. Try again in about ' +
       Math.ceil(retryAfter / 60) + ' minute(s).';
   } else if (limit.active >= maxConcurrent) {
+    reason = 'concurrent';
     retryAfter = 5;
     message = 'The pilot is busy. Wait a few seconds and try again.';
   } else {
@@ -109,6 +111,7 @@ function reserveRequest(route, res) {
     limit.starts.push(now);
     return () => { limit.active--; };
   }
+  console.warn(`Rate limit reached route=${route} reason=${reason} retryAfterSeconds=${retryAfter}`);
   res.writeHead(429, { 'Retry-After': retryAfter, 'Content-Type': 'application/json; charset=utf-8' });
   res.end(JSON.stringify({ error: message }));
   return null;
